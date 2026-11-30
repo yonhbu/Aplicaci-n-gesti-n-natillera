@@ -13,7 +13,7 @@ insert into public.members(id,workspace_id,display_name) values
 ('f0040000-0000-4000-8000-000000000006','f0040000-0000-4000-8000-000000000002','QA member outside current UI');
 insert into public.cycle_members(id,workspace_id,cycle_id,member_id,monthly_quota) values
 ('f0040000-0000-4000-8000-000000000007','f0040000-0000-4000-8000-000000000002','f0040000-0000-4000-8000-000000000004','f0040000-0000-4000-8000-000000000005',100000);
-select is(array_length(public.natillera_backup_tables(),1),45,'recovery inventory includes reconciliation, statement comparisons and historical rights');
+select is(array_length(public.natillera_backup_tables(),1),46,'recovery inventory includes games, reconciliation and historical rights');
 select ok('polla_historical_rights'=any(public.natillera_backup_tables()),'historical rights are explicitly included in recovery inventory');
 select is(has_function_privilege('authenticated','public.restore_natillera_workspace(jsonb)','execute'),false,'browser role cannot execute privileged restore');
 set local role authenticated;

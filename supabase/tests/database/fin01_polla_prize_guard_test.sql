@@ -34,8 +34,8 @@ select public.register_polla_contribution((select id from public.polla_activitie
 select public.register_polla_contribution((select id from public.polla_activities where name = 'Polla FIN01 A'), '49000000-0000-0000-0000-000000000002', 'fin01-a-2', 10000, '2026-10-06');
 select public.register_polla_contribution((select id from public.polla_activities where name = 'Polla FIN01 B'), '49000000-0000-0000-0000-000000000001', 'fin01-b-1', 10000, '2026-10-06');
 select public.register_polla_contribution((select id from public.polla_activities where name = 'Polla FIN01 B'), '49000000-0000-0000-0000-000000000002', 'fin01-b-2', 10000, '2026-10-06');
-select public.award_polla_prize((select id from public.polla_activities where name = 'Polla FIN01 A'), '49000000-0000-0000-0000-000000000001', 'fin01-award-a', 40000, '2026-10-06');
-select public.award_polla_prize((select id from public.polla_activities where name = 'Polla FIN01 B'), '49000000-0000-0000-0000-000000000002', 'fin01-award-b', 40000, '2026-10-06');
+select public.award_polla_prize((select id from public.polla_activities where name = 'Polla FIN01 A'), '49000000-0000-0000-0000-000000000001', 'fin01-award-a', 20000, '2026-10-06');
+select public.award_polla_prize((select id from public.polla_activities where name = 'Polla FIN01 B'), '49000000-0000-0000-0000-000000000002', 'fin01-award-b', 20000, '2026-10-06');
 
 select is(
   (select legacy_payment_status from public.polla_prizes where idempotency_key = 'fin01-award-a'),

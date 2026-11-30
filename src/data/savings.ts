@@ -50,3 +50,53 @@ export async function registerContribution(input: RegisterContributionInput): Pr
 
   return data as SavingsContribution;
 }
+
+export type ReceiptAllocation = 'automatic' | 'savings' | 'polla';
+export interface MonthlyReceiptInput {
+  cycleMemberId: string;
+  month: number;
+  receivedOn: string;
+  total: string;
+  allocation: ReceiptAllocation;
+}
+export interface MonthlyReceiptPreview {
+  savings_due: string;
+  polla_due: string;
+  savings_amount: string;
+  polla_amount: string;
+  unallocated: string;
+}
+export interface MonthlyReceiptDraft extends MonthlyReceiptInput {
+  method: 'cash' | 'bank_transfer' | 'bank_deposit';
+  bankAccountId: string | null;
+  savings: string;
+  polla: string;
+}
+
+function receiptArgs(input: MonthlyReceiptInput) {
+  return {
+    p_cycle_member_id: input.cycleMemberId,
+    p_month: input.month,
+    p_received_on: input.receivedOn,
+    p_total: input.total,
+    p_allocation: input.allocation
+  };
+}
+
+export async function previewMonthlyReceipt(input: MonthlyReceiptInput): Promise<MonthlyReceiptPreview> {
+  const { data, error } = await supabase.rpc('preview_monthly_member_receipt', receiptArgs(input));
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function registerMonthlyReceipt(input: MonthlyReceiptDraft, idempotencyKey: string) {
+  const { error } = await supabase.rpc('register_monthly_member_receipt', {
+    ...receiptArgs(input),
+    p_method: input.method,
+    p_bank_account_id: input.bankAccountId,
+    p_expected_savings: input.savings,
+    p_expected_polla: input.polla,
+    p_idempotency_key: idempotencyKey
+  });
+  if (error) throw new Error(error.message);
+}

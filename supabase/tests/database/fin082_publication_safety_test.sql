@@ -44,7 +44,7 @@ select public.confirm_member_settlement(
 );
 select public.award_polla_prize_to_capital(
   (select id from public.polla_activities where name = 'Polla FIN082'),
-  '48200000-0000-0000-0000-000000000001', 'fin082-prize-award', 40000, '2026-04-01'
+  '48200000-0000-0000-0000-000000000001', 'fin082-prize-award', 10000, '2026-04-01'
 );
 select public.record_bank_opening('28200000-0000-0000-0000-000000000001', (select id from public.bank_accounts where display_name = 'Banco A FIN082'), 'fin082-bank-opening', '2026-04-01', 100000, 'apertura sintetica');
 

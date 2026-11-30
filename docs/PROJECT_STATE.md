@@ -1,5 +1,7 @@
 # Estado actual
 
+Polla V11, `READY_FOR_REVIEW`. Presupuesto mensual reconciliado con el ledger, juegos y premios independientes y recibos mensuales de ahorro y Polla para ciclos desde 2027. La revisión de datos reales permanece pendiente. [Informe de impacto y conciliación](qa/POLLA-V11-IMPACTO.md).
+
 Entrega: auditoría funcional y financiera, `READY_FOR_REVIEW`. Solo Juan puede aceptar y pasar a `DONE`.
 
 Se conserva la arquitectura React/TypeScript/Supabase, ledger, RPC, migraciones históricas y módulos A+B+C+D/FIN existentes. Esta entrega corrige presentación del pendiente de cuotas, coherencia de modalidad de pago, notas persistentes y formato monetario reutilizable, e incorpora recorridos sintéticos y guardas de aislamiento.

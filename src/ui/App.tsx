@@ -1,5 +1,5 @@
 import { CopInput } from './CopInput';
-import {PollaHistoricalRights,type HistoricalRight} from './PollaHistoricalRights';
+import { PollaHistoricalRights } from './PollaHistoricalRights';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
@@ -63,8 +63,8 @@ import { reversePollaPrize, cancelPollaActivity } from '../data/polla';
 import { canReverseOperation } from '../domain/financialCorrections';
 import { confirmLoanDisbursement, confirmLoanPrepayment, createLoanContract, listLoanPayments, listLoanSchedules, listLoans, quoteLoanPayment, quoteLoanPrepayment, recordLoanPayment, type LoanPrepaymentQuote } from '../data/loans';
 import { createCycleMember, listCycleMembers, updateCycleMember } from '../data/members';
-import { payPollaPrize, awardPollaPrizeToCapital, confirmLegacyPollaPrizeUnpaid, createPollaActivity, creditPollaPrizeToCapital, listMemberCapitalCredits, listPollaActivities, listPollaContributions, listPollaPrizes, registerPollaContribution } from '../data/polla';
-import { listSavingsContributions, registerContribution } from '../data/savings';
+import { payPollaPrize, confirmLegacyPollaPrizeUnpaid, createPollaActivity, creditPollaPrizeToCapital, listMemberCapitalCredits, listPollaActivities, listPollaContributions, listPollaPrizes, registerPollaContribution, getPollaMonthlyReconciliation, getPollaGameOptions, registerPollaGame, type PollaMonthlyReconciliation, type PollaGameOptions, type PollaGameDraft } from '../data/polla';
+import { listSavingsContributions, registerContribution, previewMonthlyReceipt, registerMonthlyReceipt, type MonthlyReceiptDraft, type MonthlyReceiptInput, type MonthlyReceiptPreview, type ReceiptAllocation } from '../data/savings';
 import { fetchWorkspaceContext } from '../data/workspace';
 import { monthKey } from '../domain/date';
 import { formatCop, parseCop, toDatabaseMoney } from '../domain/money';
@@ -532,6 +532,7 @@ export function App() {
         {activeSection === 'savings' ? (
           <div className="section-view">
             <SavingsWorkspace
+              bankAccounts={bankAccounts}
               cycle={cycle}
               cycleMembers={cycleMembers}
               contributions={contributions}
@@ -758,7 +759,7 @@ export function FinancialCorrections({operations,onSaved,onError,children}:{oper
 }
 export function UndoOperationButton({operationId,sourceId,label='Anular'}:{operationId?:string;sourceId?:string;label?:string}) {
   const context=useContext(CorrectionContext);
-  const operation=context?.operations.find(item=>operationId?item.id===operationId:item.reference_id===sourceId&&item.operation_type==='savings_contribution_linked');
+  const operation=context?.operations.find(item=>operationId?item.id===operationId:item.reference_id===sourceId&&['savings_contribution_linked','monthly_member_receipt'].includes(item.operation_type));
   if(!context||!operation||!canReverseOperation(operation,context.operations))return null;
   return <button type="button" className="link-button correction-button" onClick={()=>context.open({kind:'operation',id:operation.id,label:describeOperation(operation.operation_type).label,date:operation.effective_date})}>{label}</button>;
 }
@@ -775,7 +776,7 @@ function TopBar({ email, cycle, onLogout }: { email: string; cycle?: Cycle | nul
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false"><path d="M5 19c0-8 4-13 14-14 0 9-4 14-12 14" /><path d="M5 19c3-5 6-8 10-10" /></svg>
         </span>
         <span className="topbar-brand-text">
-          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 10</span>
+          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 11</span>
           {cycle ? <span>Ciclo {formatCycleRange(cycle)}</span> : null}
         </span>
       </div>
@@ -1002,7 +1003,7 @@ function LoginPanel({ onAuthenticated }: { onAuthenticated: () => Promise<void> 
     <main className="login">
       <Panel className="login-panel">
         <p className="eyebrow">Acceso privado</p>
-        <h1>Natillera Manager</h1><p>Versión 10</p>
+        <h1>Natillera Manager</h1><p>Versión 11</p>
         <form onSubmit={submit}>
           <Field label="Correo autorizado">
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={pending || sent} />
@@ -1718,6 +1719,7 @@ function describeOperation(type: string): { label: string; group: MovementGroup;
   if (t === 'bank_interest_received') return { label: 'Rendimiento bancario recibido', group: 'banco', icon: '%' };
   if (t === 'member_settlement_paid') return { label: 'Cuenta final pagada', group: 'otros', icon: '⇄' };
   if (t === 'polla_prize_awarded') return { label: 'Premio asignado', group: 'polla', icon: '★' };
+  if (t === 'monthly_member_receipt') return { label: 'Pago mensual de socio', group: 'ahorro', icon: '↓' };
   if (t.includes('withdrawal')) return { label: 'Retiro de ahorro', group: 'ahorro', icon: '↑' };
   if (t.includes('savings')) return { label: 'Aporte de ahorro', group: 'ahorro', icon: '↓' };
   if (t.includes('polla') && t.includes('prize') && t.includes('pay')) return { label: 'Pago de premio', group: 'polla', icon: '★' };
@@ -1851,6 +1853,7 @@ function MovementsPanel({ operations, ledgerEntries, cycleMembers, loans }: { op
 function SavingsWorkspace({
   workspace,
   cycle,
+  bankAccounts,
   cycleMembers,
   contributions,
   capitalCredits,
@@ -1862,6 +1865,7 @@ function SavingsWorkspace({
 }: {
   workspace: Workspace;
   cycle: Cycle;
+  bankAccounts: BankAccount[];
   cycleMembers: CycleMember[];
   contributions: SavingsContribution[];
   capitalCredits: MemberCapitalCredit[];
@@ -1874,7 +1878,7 @@ function SavingsWorkspace({
   const totals = useMemo(() => buildSavingsTotals(cycleMembers, contributions), [cycleMembers, contributions]);
   const [sheet, setSheet] = useState<SavingsSheetRequest | null>(() => {
     const stored = readPendingContribution();
-    return stored && stored.draft.appliedYear === cycle.year ? { kind: 'contribution' } : null;
+      return (cycle.year >= 2027 ? readPendingFinancialOperation(`monthly-receipt:${cycle.id}`) : stored?.draft.appliedYear === cycle.year) ? { kind: 'contribution' } : null;
   });
 
   useEffect(() => {
@@ -1895,7 +1899,7 @@ function SavingsWorkspace({
         actions={(
           <>
             <Button type="button" variant="quiet" className="hide-on-mobile" onClick={() => setSheet({ kind: 'member' })}>Nuevo socio</Button>
-            <Button type="button" onClick={() => setSheet({ kind: 'contribution' })} disabled={cycleMembers.length === 0}>Registrar aporte</Button>
+            <Button type="button" onClick={() => setSheet({ kind: 'contribution' })} disabled={cycleMembers.length === 0}>{cycle.year >= 2027 ? 'Registrar pago mensual' : 'Registrar aporte'}</Button>
           </>
         )}
       />
@@ -1911,15 +1915,16 @@ function SavingsWorkspace({
       <SavingsContributionHistory cycleMembers={cycleMembers} contributions={contributions} />
 
       {sheet?.kind === 'contribution' ? (
-        <Sheet title="Registrar aporte" onClose={closeSheet}>
-          <ContributionForm
+        <Sheet title={cycle.year >= 2027 ? 'Registrar pago mensual' : 'Registrar aporte'} onClose={closeSheet}>
+          {cycle.year >= 2027 ? <MonthlyReceiptForm cycle={cycle} cycleMembers={cycleMembers} bankAccounts={bankAccounts}
+            initialMemberId={sheet.memberId} onSaved={onContributionSaved} onDone={closeSheet} onError={onError} /> : <ContributionForm
             cycle={cycle}
             cycleMembers={cycleMembers}
             initialMemberId={sheet.memberId}
             onSaved={onContributionSaved}
             onDone={closeSheet}
             onError={onError}
-          />
+          />}
         </Sheet>
       ) : null}
 
@@ -2505,6 +2510,109 @@ function setContributionFieldError(
     return;
   }
   setFormError(message);
+}
+
+function formatPollaMoney(value: Decimal | string | number) {
+  const amount = new Decimal(value);
+  return `${amount.lt(0) ? '-' : ''}$ ${formatCopInput(amount.abs())}`;
+}
+
+function MonthlyReceiptForm({ cycle, cycleMembers, bankAccounts, initialMemberId, onSaved, onDone, onError }: {
+  cycle: Cycle;
+  cycleMembers: CycleMember[];
+  bankAccounts: BankAccount[];
+  initialMemberId?: string;
+  onSaved: () => Promise<void>;
+  onDone: () => void;
+  onError: (error: unknown) => void;
+}) {
+  const scope = `monthly-receipt:${cycle.id}`;
+  const [restored] = useState<MonthlyReceiptDraft | null>(() => {
+    const operation = readPendingFinancialOperation(scope);
+    return operation ? JSON.parse(operation.canonicalPayload) : null;
+  });
+  const [memberId, setMemberId] = useState(restored?.cycleMemberId ?? initialMemberId ?? '');
+  const [month, setMonth] = useState(restored?.month ?? civilToday().month);
+  const [date, setDate] = useState(restored?.receivedOn ?? todayCivilDate());
+  const [amount, setAmount] = useState(restored ? formatCopInput(new Decimal(restored.total)) : '');
+  const [allocation, setAllocation] = useState<ReceiptAllocation>(restored?.allocation ?? 'automatic');
+  const [method, setMethod] = useState<MonthlyReceiptDraft['method']>(restored?.method ?? 'cash');
+  const [bank, setBank] = useState(restored?.bankAccountId ?? '');
+  const [quote, setQuote] = useState<MonthlyReceiptPreview | null>(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const recovery = readPendingFinancialOperation(scope);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    setError('');
+    inFlight.current = true;
+    try {
+      const input: MonthlyReceiptInput = {
+        cycleMemberId: memberId, month, receivedOn: date,
+        total: toDatabaseMoney(parseCop(amount, 'monto recibido')), allocation
+      };
+      if (!quote && !recovery) {
+        setPending(true);
+        setQuote(await previewMonthlyReceipt(input));
+        return;
+      }
+      if (!recovery && (!quote || !new Decimal(quote.unallocated).isZero())) return;
+      const draft: MonthlyReceiptDraft = recovery ? JSON.parse(recovery.canonicalPayload) : {
+        ...input, method, bankAccountId: method === 'cash' ? null : bank, savings: quote!.savings_amount, polla: quote!.polla_amount
+      };
+      await runPendingFinancialAction({
+        scope, payload: { ...draft }, setPending,
+        action: key => registerMonthlyReceipt(draft, key),
+        onSaved: async () => { await onSaved(); onDone(); },
+        onError: cause => { setError(userSafeError(cause)); setQuote(null); onError(cause); }
+      });
+    } catch (cause) {
+      setError(userSafeError(cause));
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  }
+
+  return <form className="sheet-form" onChange={() => setQuote(null)} onSubmit={submit}>
+    {error ? <InlineNotice tone="danger">{error}</InlineNotice> : null}
+    {recovery ? <InlineNotice tone="warning">Reintenta con los mismos datos para confirmar el resultado del pago anterior.</InlineNotice> : null}
+    <fieldset className="sheet-form monthly-receipt-fields" disabled={pending || !!recovery}>
+      <legend className="sr-only">Datos del pago</legend>
+      <label>Socio del pago<select value={memberId} onChange={event => setMemberId(event.target.value)} required>
+        <option value="">Seleccionar</option>
+        {cycleMembers.map(item => <option key={item.id} value={item.id} disabled={item.savings_status !== 'active'}>{item.member?.display_name}</option>)}
+      </select></label>
+      <label>Monto recibido<CopInput value={amount} onChange={event => setAmount(event.target.value)} required inputMode="decimal" /></label>
+      <div className="form-pair">
+        <MonthSelect label="Mes aplicado" value={month} onChange={setMonth} />
+        <label>Fecha de recepción<input type="date" value={date} onChange={event => setDate(event.target.value)} required min={cycle.starts_on} max={todayCivilDate()} /></label>
+      </div>
+      <label>Distribución<select value={allocation} onChange={event => setAllocation(event.target.value as ReceiptAllocation)}>
+        <option value="automatic">Automática (ahorro primero)</option><option value="savings">Solo ahorro</option><option value="polla">Solo Polla</option>
+      </select></label>
+      <label>Método<select value={method} onChange={event => setMethod(event.target.value as MonthlyReceiptDraft['method'])}>
+        <option value="cash">Efectivo</option><option value="bank_transfer">Transferencia</option><option value="bank_deposit">Consignación bancaria</option>
+      </select></label>
+      {method !== 'cash' ? <label>Cuenta receptora<select value={bank} onChange={event => setBank(event.target.value)} required>
+        <option value="">Seleccionar</option>{bankAccounts.filter(item => item.status === 'active').map(item => <option key={item.id} value={item.id}>{item.display_name}</option>)}
+      </select></label> : null}
+    </fieldset>
+    {quote ? <>
+      <dl className="polla-preview" aria-label="Distribución del pago">
+        <div><dt>Para ahorro</dt><dd>{formatPollaMoney(quote.savings_amount)}</dd></div>
+        <div><dt>Para Polla</dt><dd>{formatPollaMoney(quote.polla_amount)}</dd></div>
+        <div><dt>Excedente sin asignar</dt><dd>{formatPollaMoney(quote.unallocated)}</dd></div>
+      </dl>
+      {!new Decimal(quote.unallocated).isZero() ? <InlineNotice tone="warning">Ajusta el monto o la distribución para asignar todo el pago al mes elegido.</InlineNotice> : null}
+    </> : null}
+    <Button type="submit" disabled={pending || (!recovery && (!memberId || (quote !== null && !new Decimal(quote.unallocated).isZero())))}>
+      {pending ? 'Procesando…' : recovery ? 'Reintentar pago' : quote ? 'Confirmar pago mensual' : 'Previsualizar distribución'}
+    </Button>
+  </form>;
 }
 
 function memberStatus(total: Decimal, expected: Decimal) {
@@ -3497,7 +3605,7 @@ export function PollaPanel({
 }) {
   const currentMonth = civilToday().month;
   const [includeCancelled,setIncludeCancelled]=useState(false);
-  const visibleActivities=activities.filter(item=>includeCancelled||!item.cancelled_at);
+  const visibleActivities=activities.filter(item=>item.period_year === cycle.year && (includeCancelled||!item.cancelled_at));
   const activityMonths = Array.from(new Set(visibleActivities.map((activity) => activity.period_month))).sort((left, right) => left - right);
   const [selectedMonth, setSelectedMonth] = useState(() =>
     activityMonths.length === 0 || activityMonths.includes(currentMonth) ? currentMonth : activityMonths[activityMonths.length - 1]
@@ -3509,6 +3617,7 @@ export function PollaPanel({
   const [activityId, setActivityId] = useState('');
   const [cycleMemberId, setCycleMemberId] = useState('');
   const [winnerId, setWinnerId] = useState('');
+  const [gameType, setGameType] = useState('');
   const [pollaAmount, setPollaAmount] = useState('');
   const [pollaPaidDate, setPollaPaidDate] = useState(todayCivilDate());
   const [prizeGross, setPrizeGross] = useState('');
@@ -3519,10 +3628,56 @@ export function PollaPanel({
   const [deliverPrize, setDeliverPrize] = useState<PollaPrize | null>(null);
   const [deliverFrom, setDeliverFrom] = useState<MoneySheetLocation>({ location: bankAccounts.length ? 'bank' : 'cash', bankAccountId: bankAccounts[0]?.id ?? '' });
   const [deliverDate, setDeliverDate] = useState(todayCivilDate());
+  const [monthly, setMonthly] = useState<PollaMonthlyReconciliation | null>(null);
+  const [budgetLoading, setBudgetLoading] = useState(true);
+  const [budgetError, setBudgetError] = useState(false);
+  const [gameOptions, setGameOptions] = useState<{ date: string; month: number; data: PollaGameOptions } | null>(null);
+  const [optionsError, setOptionsError] = useState('');
+  const recordingGame = useRef(false);
 
-  const chipMonths = Array.from(new Set([...activityMonths, selectedMonth])).sort((left, right) => left - right);
+  useEffect(() => {
+    let current = true;
+    setBudgetLoading(true);
+    void getPollaMonthlyReconciliation(cycle.id).then(data => {
+      if (current) { setMonthly(data); setBudgetError(false); setBudgetLoading(false); }
+    }, () => {
+      if (current) { setMonthly(null); setBudgetError(true); setBudgetLoading(false); }
+    });
+    return () => { current = false; };
+  }, [cycle.id, activities, contributions, prizes, ledgerEntries]);
+
+  useEffect(() => {
+    if (sheet !== 'prize' || !prizeAwardedAt) return;
+    let current = true;
+    setOptionsError('');
+    void getPollaGameOptions(cycle.id, selectedMonth, prizeAwardedAt).then(data => {
+      if (current) setGameOptions({ date: prizeAwardedAt, month: selectedMonth, data });
+    }, error => {
+      if (current) { setGameOptions(null); setOptionsError(userSafeError(error)); }
+    });
+    return () => { current = false; };
+  }, [cycle.id, selectedMonth, prizeAwardedAt, sheet, monthly]);
+
   const monthActivities = visibleActivities.filter((activity) => activity.period_month === selectedMonth);
   const activity = monthActivities.find((item) => item.id === selectedActivityId) ?? monthActivities[0];
+  const gameActivity = monthActivities.find(item => !item.cancelled_at && item.status !== 'closed');
+  const budget = monthly?.months.find(item => item.period_year === cycle.year && item.period_month === selectedMonth);
+  const monthState = budget?.issue ? 'Con incidencia' : !budget || new Decimal(budget.collected).isZero() ? 'Sin recaudo'
+    : new Decimal(budget.available).isZero() ? 'Mes agotado' : new Decimal(budget.consumed).gt(0) ? 'Parcialmente jugado' : 'Disponible';
+  const gameScope = `polla:game:${cycle.id}:${selectedMonth}`;
+  const recovery = readPendingFinancialOperation(gameScope);
+  const options = gameOptions?.date === prizeAwardedAt && gameOptions.month === selectedMonth ? gameOptions.data : null;
+  const winnerMembers = cycleMembers.filter(item => options?.winner_ids.includes(item.id));
+  const monthPrizes = prizes.filter(prize => {
+    const source = activities.find(item => item.id === prize.activity_id);
+    return source?.period_year === cycle.year && source.period_month === selectedMonth;
+  }).sort((left, right) => (right.awarded_at ?? '').localeCompare(left.awarded_at ?? ''));
+  const pendingPrizes = monthPrizes.filter(prize => prize.status === 'pending_payment' && !isPrizeUnverified(prize));
+  const canOpenGame = Boolean(monthly && !budgetLoading && gameActivity && !budget?.issue && cycle.status === 'active'
+    && Decimal.min(monthly.global_pool, budget?.available ?? 0).gte(5000));
+  const gross = (() => { try { return parseCop(prizeGross, 'premio bruto'); } catch { return null; } })();
+  const commission = new Decimal(options?.commission ?? 5000);
+  const withinBudget = Boolean(options && gross?.gte(commission) && gross.lte(options.spendable));
   const membersById = new Map(cycleMembers.map((item) => [item.id, item]));
   const activitiesById = new Map(activities.map((item) => [item.id, item]));
   const activityContributions = activity ? contributions.filter((item) => item.activity_id === activity.id && item.status === 'posted') : [];
@@ -3540,18 +3695,10 @@ export function PollaPanel({
   const contributionMembers = cycle.settlement_rules_version === 'fin03-2026'
     ? cycleMembers.filter((item) => item.economic_mode !== 'fixed_yield')
     : cycleMembers;
-  const [historicalRights,setHistoricalRights]=useState<HistoricalRight[]>([]);
-  const winnerMembers = cycleMembers.filter(item => (paidByMember.get(item.id) ?? new Decimal(0)).plus(historicalRights.filter(r=>r.activity_id===activity?.id&&r.cycle_member_id===item.id).reduce((sum,r)=>sum.plus(r.amount),new Decimal(0))).gte(POLLA_QUOTA));
   const activityOpen = activity?.status === 'open' && !activity.cancelled_at;
   function afterSettlement(memberId: string) {
     return cycle.settlement_rules_version === 'fin03-2026' && settlements.some(item => item.cycle_member_id === memberId && item.status !== 'reversed' && item.cut_date < pollaPaidDate);
   }
-  const paidCount = roster.filter((item) => (paidByMember.get(item.id) ?? new Decimal(0)).gte(POLLA_QUOTA)).length;
-  const pct = roster.length ? Math.round((paidCount / roster.length) * 100) : 0;
-  const pollaPool = new Decimal(0).minus(ledgerEntries.filter((entry) => entry.account === 'polla_pool').reduce((sum, entry) => sum.plus(entry.amount), new Decimal(0)));
-  const pendingPrizes = prizes.filter((prize) => prize.status === 'pending_payment'&&!isPrizeUnverified(prize));
-  const cutPrizes=prizes.filter(prize=>prize.status==='pending_payment'&&isPrizeUnverified(prize));
-  const paidPrizes = prizes.filter((prize) => prize.status === 'paid' || prize.status === 'settled');
 
   function openContribution(memberId = '') {
     setFormError('');
@@ -3563,9 +3710,13 @@ export function PollaPanel({
 
   function openPrize() {
     setFormError('');
-    setActivityId(activity?.id ?? '');
-    setWinnerId('');
-    setPrizeGross('');
+    const draft = recovery ? JSON.parse(recovery.canonicalPayload) as PollaGameDraft : null;
+    setActivityId(draft?.activityId ?? gameActivity?.id ?? '');
+    setWinnerId(draft?.winnerCycleMemberId ?? '');
+    setPrizeGross(draft ? formatCopInput(new Decimal(draft.grossAmount)) : '');
+    setGameType(draft?.gameType ?? '');
+    setPrizeAwardedAt(draft?.playedOn ?? todayCivilDate());
+    setGameOptions(null);
     setSheet('prize');
   }
 
@@ -3618,17 +3769,14 @@ export function PollaPanel({
   async function submitPrize(event: React.FormEvent) {
     event.preventDefault();
     setFormError('');
-    let grossAmount: string;
-    try {
-      grossAmount = toDatabaseMoney(parseCop(prizeGross, 'premio bruto'));
-    } catch (error) {
-      setFormError(userSafeError(error));
-      return;
-    }
-    const payload = { activityId, winnerCycleMemberId: winnerId, grossAmount, awardedAt: prizeAwardedAt };
-    await runPendingFinancialAction({
-      scope: `polla:prize:${cycle.id}:${activityId}:${winnerId}`,
-      payload,
+    if (recordingGame.current || pending || (!recovery && (!gross || !withinBudget || !options?.winner_ids.includes(winnerId)))) return;
+    const payload: PollaGameDraft = recovery ? JSON.parse(recovery.canonicalPayload) : {
+      activityId, winnerCycleMemberId: winnerId, grossAmount: toDatabaseMoney(gross!), playedOn: prizeAwardedAt, gameType: gameType.trim()
+    };
+    recordingGame.current = true;
+    try { await runPendingFinancialAction({
+      scope: gameScope,
+      payload: { ...payload },
       setPending,
       onSaved: async () => {
         setSheet(null);
@@ -3638,8 +3786,8 @@ export function PollaPanel({
         setFormError(userSafeError(error));
         onError(error);
       },
-      action: (idempotencyKey) => awardPollaPrizeToCapital({ activityId, winnerCycleMemberId: winnerId, grossAmount, awardedAt: prizeAwardedAt, idempotencyKey })
-    });
+      action: (idempotencyKey) => registerPollaGame(payload, idempotencyKey)
+    }); } finally { recordingGame.current = false; }
   }
 
 
@@ -3658,21 +3806,24 @@ export function PollaPanel({
   function renderPrize(prize: PollaPrize) {
     const winner = membersById.get(prize.winner_cycle_member_id)?.member?.display_name ?? 'Ganador';
     const prizeActivity = activitiesById.get(prize.activity_id);
+    const label = prize.game?.game_type || prize.legacy_game || (prizeActivity ? pollaDisplayName(prizeActivity.name, prizeActivity.period_month) : 'Polla');
+    const gameDate = prize.game?.played_on ?? prize.awarded_at;
     return (
       <li key={prize.id} className="prize-row" data-prize-row={prize.id}>
         <Avatar name={winner} />
         <div className="row-main">
           <strong>{winner}</strong>
-          <span className="row-sub">{prizeActivity ? `${pollaDisplayName(prizeActivity.name, prizeActivity.period_month)} · ${months[prizeActivity.period_month - 1]}` : 'Polla'} · bruto {formatCop(prize.gross_amount)} · comisión {formatCop(prize.admin_commission)}</span>
+          <span className="row-sub">{label} · {gameDate ? formatShortDate(gameDate) : 'Fecha sin verificar'}</span>
+          <span className="row-sub">Bruto {formatPollaMoney(prize.gross_amount)} · comisión {formatPollaMoney(prize.admin_commission)} · neto {formatPollaMoney(prize.net_amount)}</span>
         </div>
         {prize.status !== 'pending_payment'
-          ? <StatusChip tone={prize.status === 'paid' ? 'paid' : 'ok'}>{prize.status === 'paid' ? 'Pagado' : prize.status === 'reversed' ? 'Revertido' : `Acreditado ${formatCop(prize.net_amount)}`}</StatusChip>
+          ? <StatusChip tone={prize.status === 'paid' ? 'paid' : 'ok'}>{prize.status === 'paid' ? 'Pagado' : prize.status === 'reversed' ? 'Revertido' : `Acreditado ${formatPollaMoney(prize.net_amount)}`}</StatusChip>
           : isPrizeUnverified(prize)
             ? <StatusChip tone="ok">Registrado al corte</StatusChip>
-            : membersById.get(prize.winner_cycle_member_id)?.savings_status !== 'active'
-              ? <Button type="button" onClick={() => { setFormError(''); setDeliverDate(todayCivilDate()); setDeliverPrize(prize); }} disabled={pending}>Entregar {formatCop(prize.net_amount)}</Button>
-              : <Button type="button" onClick={() => void creditPrize(prize)} disabled={pending}>Acreditar {formatCop(prize.net_amount)} al capital</Button>}
-        {prize.status!=='reversed'?<UndoPollaButton target={{kind:'prize',id:prize.id,label:`${winner} · ${formatCop(prize.net_amount)}`,date:prize.awarded_at??undefined}}/>:null}
+              : settlements.some(item => item.cycle_member_id === prize.winner_cycle_member_id && item.status !== 'reversed')
+              ? <Button type="button" onClick={() => { setFormError(''); setDeliverDate(todayCivilDate()); setDeliverPrize(prize); }} disabled={pending}>Entregar {formatPollaMoney(prize.net_amount)}</Button>
+              : <Button type="button" onClick={() => void creditPrize(prize)} disabled={pending}>Acreditar {formatPollaMoney(prize.net_amount)} al capital</Button>}
+        {prize.status!=='reversed'?<UndoPollaButton target={{kind:'prize',id:prize.id,label:`${winner} · ${formatPollaMoney(prize.net_amount)}`,date:prize.awarded_at??undefined}}/>:null}
       </li>
     );
   }
@@ -3682,50 +3833,62 @@ export function PollaPanel({
       <div className="hero-band hero-band-indigo">
         <div className="hero-band-top">
           <div>
-            <p className="hero-eyebrow">Bolsa total {formatCop(pollaPool)}</p>
+            {monthly ? <p className="hero-eyebrow">Bolsa total {formatPollaMoney(monthly.global_pool)}</p> : null}
             <h2 id="polla-titulo">Polla</h2>
           </div>
-          <button type="button" className="hero-button" onClick={() => { setFormError(''); setActivityMonth(selectedMonth); setSheet('new'); }}>Nueva polla</button>
+          <button type="button" className="hero-button" onClick={openPrize} disabled={pending || (!canOpenGame && !recovery)}>{recovery ? 'Reintentar registro de juego' : 'Registrar juego y ganador'}</button>
         </div>
         <div className="month-chips" role="group" aria-label="Mes de la polla">
-          {chipMonths.map((month) => (
-            <button key={month} type="button" className="month-chip" aria-pressed={month === selectedMonth} onClick={() => { setSelectedMonth(month); setSelectedActivityId(''); }}>{months[month - 1]}</button>
+          {months.map((month, index) => (
+            <button key={month} type="button" className="month-chip" aria-pressed={index + 1 === selectedMonth} onClick={() => { setSelectedMonth(index + 1); setSelectedActivityId(''); }}>{month}</button>
           ))}
         </div>
-        <button type="button" className="hero-button" aria-pressed={includeCancelled} onClick={() => {
-          const next = !includeCancelled;
-          setIncludeCancelled(next);
-          const available = activities.filter(item => next || !item.cancelled_at);
-          if (!available.some(item => item.period_month === selectedMonth) && available.length) setSelectedMonth(available[0].period_month);
+        {monthly ? <>
+          <p className="hero-pill" role="status">{monthState}</p>
+          <dl className="polla-budget" aria-label={`Presupuesto de ${months[selectedMonth - 1]}`}>
+            <div><dt>Disponible para juegos</dt><dd data-polla-budget="available">{formatPollaMoney(budget?.available ?? 0)}</dd></div>
+            <div><dt>Total recaudado</dt><dd data-polla-budget="collected">{formatPollaMoney(budget?.collected ?? 0)}</dd></div>
+            <div><dt>Consumido en premios brutos</dt><dd data-polla-budget="consumed">{formatPollaMoney(budget?.consumed ?? 0)}</dd></div>
+          </dl>
+        </> : <p role="status">{budgetError ? 'No se pudo verificar el presupuesto mensual. Recarga para volver a consultarlo.' : 'Consultando presupuesto mensual…'}</p>}
+      </div>
+
+      <div className="polla-block">
+        <div className="section-head">
+          <h3>Juegos de {months[selectedMonth - 1].toLowerCase()}</h3>
+          {pendingPrizes.length ? <label className="inline-date">Fecha del abono<input type="date" value={prizePaidDate} onChange={(event) => setPrizePaidDate(event.target.value)} disabled={pending} /></label> : null}
+        </div>
+        {monthPrizes.length ? <ol className="prize-list">{monthPrizes.map(renderPrize)}</ol> : <p className="muted card-empty">Este mes aún no tiene juegos registrados.</p>}
+      </div>
+
+      <details className="polla-block polla-admin">
+        <summary>Recaudo y conciliación administrativa</summary>
+        {monthly ? <div className="polla-admin-balances">
+          <span>Asignado a meses del ciclo <strong>{formatPollaMoney(monthly.assigned_pool)}</strong></span>
+          <span>Sin período vinculado <strong>{formatPollaMoney(monthly.unassigned_pool)}</strong></span>
+          <span>Vinculado a otro año <strong>{formatPollaMoney(monthly.other_period_pool)}</strong></span>
+          {budget?.issue ? <span>Diferencia contable del mes <strong>{formatPollaMoney(budget.discrepancy)}</strong></span> : null}
+        </div> : null}
+        {cycle.year < 2027 && cycle.status === 'active' ? <button type="button" className="link-button" onClick={() => { setFormError(''); setActivityMonth(selectedMonth); setSheet('new'); }}>Nueva polla</button> : null}
+        <button type="button" className="link-button" aria-pressed={includeCancelled} onClick={() => {
+          setIncludeCancelled(!includeCancelled);
           setSelectedActivityId('');
         }}>{includeCancelled ? 'Ocultar actividades canceladas' : 'Ver actividades canceladas'}</button>
         {monthActivities.length ? (
-          <div className="segmented segmented-dark" role="group" aria-label="Polla del mes">
+          <div className="segmented" role="group" aria-label="Polla del mes">
             {monthActivities.map((item) => (
               <button key={item.id} type="button" aria-pressed={item.id === activity?.id} onClick={() => setSelectedActivityId(item.id)}>{pollaDisplayName(item.name, item.period_month)}</button>
             ))}
           </div>
         ) : null}
-        {activity ? (
-          <>
-            <div className="hero-figure-row">
-              <div className="hero-figure"><span>Recaudado</span><strong>{formatCop(collected)}</strong></div>
-              <span className="hero-pill">{hasCollectiveReceipts?'Recaudo registrado':`${paidCount} de ${roster.length} aportaron`}</span>
-            </div>
-            {!hasCollectiveReceipts?<div className="progress progress-on-dark"><span style={{ width: `${pct}%` }} /></div>:null}
-          </>
-        ) : <p className="hero-empty">Aún no hay pollas en {months[selectedMonth - 1].toLowerCase()}. Usa "Nueva polla" para crearla.</p>}
-      </div>
-
       {activity ? (
-        <div className="polla-block">
-          {activityContributions.some(c=>c.legacy_collective)&&<PollaHistoricalRights activity={activity} members={cycleMembers} contributions={contributions} onRights={setHistoricalRights} onSaved={onSaved}/>}
+        <div>
+          {activityContributions.some(c=>c.legacy_collective)&&<PollaHistoricalRights activity={activity} members={cycleMembers} contributions={contributions} onSaved={onSaved}/>}
           {activity.cancelled_at ? <InlineNotice tone="neutral">Cancelada. Esta actividad se conserva para consulta; no admite nuevos aportes ni premios.</InlineNotice> : null}
           <div className="section-head">
             <h3>{hasCollectiveReceipts?'Recaudo de la polla':'Participantes'}</h3>
             <div className="section-head-actions">
-              <button type="button" className="link-button" onClick={() => openContribution()} disabled={pending || !activityOpen}>Registrar aporte</button>
-              <button type="button" className="link-button" onClick={openPrize} disabled={pending || !activityOpen}>Asignar ganador</button>
+              {cycle.year < 2027 ? <button type="button" className="link-button" onClick={() => openContribution()} disabled={pending || !activityOpen}>Registrar aporte</button> : null}
               {!activity.cancelled_at ? <UndoPollaButton target={{kind:'activity',id:activity.id,label:pollaDisplayName(activity.name,activity.period_month)}}/> : null}
             </div>
           </div>
@@ -3739,47 +3902,24 @@ export function PollaPanel({
               const name = item.member?.display_name ?? 'Socio';
               const retired = item.savings_status !== 'active';
               return (
-                <button key={item.id} type="button" className={`person-chip${complete ? ' is-paid' : paid ? ' is-partial' : ''}`} aria-pressed={complete} disabled={!activityOpen} onClick={complete ? undefined : () => openContribution(item.id)}>
+                <button key={item.id} type="button" className={`person-chip${complete ? ' is-paid' : paid ? ' is-partial' : ''}`} aria-pressed={complete} disabled={!activityOpen || cycle.year >= 2027} onClick={complete ? undefined : () => openContribution(item.id)}>
                   <span className="person-mark" aria-hidden="true">{complete ? '✓' : initials(name)}</span>
                   <span className="person-name">{name}{retired ? ' · retirado' : ''}</span>
-                  {paid ? <span className="person-amount">{complete ? formatCop(paid) : `${formatCop(paid)} de ${formatCop(POLLA_QUOTA)}`}</span> : null}
+                  {paid ? <span className="person-amount">{complete ? formatPollaMoney(paid) : `${formatPollaMoney(paid)} de ${formatPollaMoney(POLLA_QUOTA)}`}</span> : null}
                 </button>
               );
             })}
-          </div>:<p className="muted">Aportes registrados: {formatCop(collected)}.</p>}
-          {activityContributions.length?<details className="polla-contribution-history" open={hasCollectiveReceipts||undefined}><summary>Aportes registrados ({activityContributions.length})</summary><ol className="history-list">{activityContributions.map(item=><li key={item.id}><span className="row-main"><strong>{membersById.get(item.cycle_member_id??'')?.member?.display_name??'Recaudo de la polla'}</strong><span>{formatShortDate(item.paid_date)} · {formatCop(item.amount)}</span></span><UndoOperationButton operationId={item.operation_id}/></li>)}</ol></details>:null}
+          </div>:<p className="muted">Recaudo registrado · {formatPollaMoney(collected)}</p>}
+          {activityContributions.length?<details className="polla-contribution-history" open={hasCollectiveReceipts||undefined}><summary>Aportes registrados ({activityContributions.length})</summary><ol className="history-list">{activityContributions.map(item=><li key={item.id}><span className="row-main"><strong>{membersById.get(item.cycle_member_id??'')?.member?.display_name??'Recaudo de la polla'}</strong><span>{formatShortDate(item.paid_date)} · {formatPollaMoney(item.amount)}</span></span><UndoOperationButton operationId={item.operation_id}/></li>)}</ol></details>:null}
         </div>
-      ) : null}
-
-      <div className="polla-block">
-        <div className="section-head">
-          <h3>Premios por acreditar</h3>
-          <label className="inline-date">Fecha del abono<input type="date" value={prizePaidDate} onChange={(event) => setPrizePaidDate(event.target.value)} disabled={pending} /></label>
-        </div>
-        {pendingPrizes.length ? (
-          <>
-            {pendingPrizes.some((prize) => prize.activity_id === activity?.id) ? <ol className="prize-list">{pendingPrizes.filter((prize) => prize.activity_id === activity?.id).map(renderPrize)}</ol> : null}
-            {pendingPrizes.some((prize) => prize.activity_id !== activity?.id) ? (
-              <>
-                <h4 className="group-title">De otros meses</h4>
-                <ol className="prize-list">{pendingPrizes.filter((prize) => prize.activity_id !== activity?.id).map(renderPrize)}</ol>
-              </>
-            ) : null}
-          </>
-        ) : <p className="muted card-empty">No hay premios pendientes. Al asignar un ganador, el premio neto se suma a su capital.</p>}
-      </div>
-      {paidPrizes.length ? (
-        <div className="polla-block">
-          <div className="section-head"><h3>Premios acreditados</h3></div>
-          <ol className="prize-list">{paidPrizes.map(renderPrize)}</ol>
-        </div>
-      ) : null}
+      ) : <p className="muted">No hay fuentes de recaudo registradas para este mes.</p>}
+      </details>
 
       {deliverPrize ? (
         <Sheet title="Entregar premio" onClose={() => setDeliverPrize(null)}>
           <div className="sheet-form">
             <p className="sheet-sub">{membersById.get(deliverPrize.winner_cycle_member_id)?.member?.display_name ?? 'Ganador'} ya liquidó su ahorro: el premio neto se le entrega en dinero.</p>
-            <div className="total-row"><span>A entregar</span><strong>{formatCop(deliverPrize.net_amount)}</strong></div>
+            <div className="total-row"><span>A entregar</span><strong>{formatPollaMoney(deliverPrize.net_amount)}</strong></div>
             {formError ? <InlineNotice tone="danger">{formError}</InlineNotice> : null}
             <LocationPicker value={deliverFrom} onChange={setDeliverFrom} bankAccounts={bankAccounts} disabled={pending} />
             <label>Fecha de entrega<input type="date" value={deliverDate} min={deliverPrize.awarded_at ?? undefined} onChange={(event) => setDeliverDate(event.target.value)} disabled={pending} /></label>
@@ -3797,8 +3937,6 @@ export function PollaPanel({
           </div>
         </Sheet>
       ) : null}
-
-      {cutPrizes.length?<div className="polla-block"><h3>Premios registrados al corte</h3><ol className="prize-list">{cutPrizes.map(renderPrize)}</ol></div>:null}
 
       {sheet === 'new' ? (
         <Sheet title="Nueva polla" onClose={() => setSheet(null)}>
@@ -3833,23 +3971,36 @@ export function PollaPanel({
       ) : null}
 
       {sheet === 'prize' ? (
-        <Sheet title="Asignar ganador" onClose={() => setSheet(null)}>
+        <Sheet title="Registrar juego y ganador" onClose={() => setSheet(null)}>
           <form onSubmit={submitPrize} className="sheet-form">
-            <p className="sheet-sub">{activity ? `${pollaDisplayName(activity.name, activity.period_month)} · recaudado ${formatCop(collected)}` : ''}</p>
+            <p className="sheet-sub">Presupuesto de {months[selectedMonth - 1].toLowerCase()} de {cycle.year}</p>
             {formError ? <InlineNotice tone="danger">{formError}</InlineNotice> : null}
+            {recovery ? <InlineNotice tone="warning">Reintenta con los mismos datos para confirmar el resultado del registro anterior.</InlineNotice> : null}
+            <label>Tipo de juego<input value={gameType} onChange={event => setGameType(event.target.value)} list="polla-game-types" maxLength={120} required disabled={pending || !!recovery} /></label>
+            <datalist id="polla-game-types"><option value="Fútbol" /><option value="Lotería" /><option value="Sorteo" /></datalist>
+            <label>Fecha del juego<input type="date" value={prizeAwardedAt} min={cycle.starts_on} max={todayCivilDate()} onChange={event => { setWinnerId(''); setPrizeAwardedAt(event.target.value); }} required disabled={pending || !!recovery} /></label>
             <label>
               Ganador
-              <select value={winnerId} onChange={(event) => setWinnerId(event.target.value)} disabled={pending} required>
+              <select value={winnerId} onChange={(event) => setWinnerId(event.target.value)} disabled={pending || !options || !!recovery} required>
                 <option value="">Seleccionar</option>
                 {winnerMembers.map((item) => <option key={item.id} value={item.id}>{item.member?.display_name}</option>)}
+                {recovery && !winnerMembers.some(item => item.id === winnerId) ? <option value={winnerId}>{membersById.get(winnerId)?.member?.display_name ?? 'Ganador del intento anterior'}</option> : null}
               </select>
             </label>
-            <div className="form-pair">
-              <label><span>Premio bruto</span><CopInput className="input-amount" value={prizeGross} onChange={(event) => setPrizeGross(event.target.value)} inputMode="decimal" disabled={pending} /></label>
-              <label><span>Fecha premio</span><input type="date" value={prizeAwardedAt} onChange={(event) => setPrizeAwardedAt(event.target.value)} disabled={pending} /></label>
-            </div>
-            <small className="field-hint">Solo se incluyen aportes completos de esta actividad, aunque el socio se haya retirado después. Se descuentan $5.000 de comisión. Sin liquidación, el neto se acredita al capital sin salida de caja; con liquidación, queda pendiente para entrega separada.</small>
-            <Button type="submit" disabled={pending || !activityId || !winnerId}>{pending ? 'Guardando...' : 'Asignar premio'}</Button>
+            <label><span>Premio bruto</span><CopInput className="input-amount" value={prizeGross} onChange={event => setPrizeGross(event.target.value)} inputMode="decimal" required disabled={pending || !!recovery} /></label>
+            {!recovery && optionsError ? <InlineNotice tone="danger">{optionsError}</InlineNotice> : null}
+            {!recovery && !optionsError && !options ? <p role="status">Consultando derechos y presupuesto para la fecha…</p> : null}
+            {!recovery && options && !winnerMembers.length ? <p className="field-hint">No hay socios con derecho completo a la fecha del juego.</p> : null}
+            {!recovery && options && gross && !withinBudget ? <InlineNotice tone="warning">El premio debe cubrir la comisión y caber en el saldo disponible para la fecha.</InlineNotice> : null}
+            {!recovery && options ? <dl className="polla-preview" aria-label="Vista previa del juego">
+              <div><dt>Saldo anterior del mes</dt><dd>{formatPollaMoney(budget?.available ?? 0)}</dd></div>
+              <div><dt>Disponible para la fecha del juego</dt><dd>{formatPollaMoney(Decimal.max(0, options.spendable))}</dd></div>
+              <div><dt>Premio bruto</dt><dd>{gross ? formatPollaMoney(gross) : '—'}</dd></div>
+              <div><dt>Comisión</dt><dd>{formatPollaMoney(commission)}</dd></div>
+              <div><dt>Neto para el ganador</dt><dd>{gross?.gte(commission) ? formatPollaMoney(gross.minus(commission)) : '—'}</dd></div>
+              <div><dt>Saldo resultante del mes</dt><dd>{withinBudget && gross ? formatPollaMoney(new Decimal(budget?.available ?? 0).minus(gross)) : '—'}</dd></div>
+            </dl> : null}
+            <Button type="submit" disabled={pending || (!recovery && (!activityId || !options?.winner_ids.includes(winnerId) || !gameType.trim() || !withinBudget))}>{pending ? 'Guardando…' : recovery ? 'Reintentar registro' : 'Registrar juego'}</Button>
           </form>
         </Sheet>
       ) : null}

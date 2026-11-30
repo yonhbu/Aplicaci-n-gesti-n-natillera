@@ -2,6 +2,8 @@
 
 Estado: READY_FOR_REVIEW. La migración incremental no asigna derechos ni altera dinero al instalarse. No aplicada en producción. No usar el estado actual o una cuota de ahorro como prueba de participación histórica.
 
+V11 mantiene este procedimiento como conciliación administrativa. Para el presupuesto mensual, el registro de varios juegos y el inventario de respaldo vigente, consultar el [informe de impacto de V11](qa/POLLA-V11-IMPACTO.md).
+
 ## Evidencia y conciliación
 
 La matriz administrativa con los UUID productivos y los importes suministrados se conserva solo localmente en `incoming/polla-history/matriz-evidencia.csv`, fuera de Git. Sus pendientes son diferencias aritméticas de la evidencia, no saldos certificados del ledger. No se consultó producción ni se inventaron identidades, fechas o actividades de meses sin evidencia.

@@ -35,6 +35,15 @@ select public.register_savings_contribution('48000000-0000-0000-0000-00000000000
 select public.create_polla_activity('28000000-0000-0000-0000-000000000001', 2026, 3, 'Polla FIN02');
 select public.register_polla_contribution((select id from public.polla_activities where name = 'Polla FIN02'), '48000000-0000-0000-0000-000000000001', 'fin02-p1', 10000, '2026-03-05');
 select public.register_polla_contribution((select id from public.polla_activities where name = 'Polla FIN02'), '48000000-0000-0000-0000-000000000002', 'fin02-p2', 10000, '2026-03-05');
+-- Recaudo colectivo sintético sin atribución. Las dos cuotas identificadas se conservan.
+reset role;
+with activity as (select * from public.polla_activities where name = 'Polla FIN02'),
+  op as (select (public.create_b_operation(a.workspace_id, a.cycle_id, 'fin02-collective', 'polla_contribution', '2026-03-05',
+    'polla_activities', a.id, '{}', jsonb_build_array(jsonb_build_object('account','cash','amount',30000),
+    jsonb_build_object('account','polla_pool','amount',-30000,'polla_activity_id',a.id)))).id from activity a)
+insert into public.polla_contributions(workspace_id,cycle_id,activity_id,operation_id,idempotency_key,amount,paid_date,legacy_collective)
+select a.workspace_id,a.cycle_id,a.id,op.id,'fin02-collective',30000,'2026-03-05',true from activity a cross join op;
+set local role authenticated;
 
 -- 1. Premio de 50.000: 45.000 al capital del ganador y 5.000 al administrador, sin tocar caja.
 create temporary table fin02_cash_before as

@@ -3,7 +3,7 @@ import './money';
 import type { FinancialOperation, LedgerEntry, LoanContract } from '../lib/types';
 
 export const moneyConcepts: Record<string, string> = {
-  savings_contribution_linked: 'Ahorros recibidos', legacy_opening: 'Saldos del corte consolidado',
+  savings_contribution_linked: 'Ahorros recibidos', monthly_member_receipt: 'Pagos mensuales de socios', legacy_opening: 'Saldos del corte consolidado',
   polla_contribution: 'Polla recibida', admin_fine_received: 'Multas recibidas',
   loan_disbursement: 'Préstamos entregados', loan_payment: 'Cobros de préstamos', loan_prepayment: 'Pagos anticipados de préstamos',
   bank_interest_received: 'Rendimientos Pibank recibidos', bank_fee: 'Gastos bancarios',

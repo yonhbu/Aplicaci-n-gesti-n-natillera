@@ -5,7 +5,7 @@ import { formatCop } from '../domain/money';
 import { displayDate } from './displayDate';
 
 const labels: Record<string, string> = {
-  savings_contribution_linked: 'Ahorro recibido', legacy_opening: 'Registro inicial de ahorro',
+  savings_contribution_linked: 'Ahorro recibido', monthly_member_receipt: 'Pago mensual de socio', legacy_opening: 'Registro inicial de ahorro',
   loan_disbursement: 'Préstamo entregado', loan_payment: 'Cobro de préstamo', loan_prepayment: 'Pago anticipado de préstamo',
   bank_interest_received: 'Intereses ganados en Pibank', bank_fee: 'Cobro del banco', liquidity_transfer: 'Cambio de ubicación del dinero',
   cash_location_corrected: 'Corrección de ubicación de un cobro', legacy_loan_cash_correction: 'Ajuste de préstamos anteriores a la app',

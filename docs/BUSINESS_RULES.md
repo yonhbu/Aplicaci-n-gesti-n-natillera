@@ -15,6 +15,8 @@ Estado de documentación: `READY_FOR_REVIEW`. Esta síntesis restaura la ruta ob
 - Reintentar una clave con la misma carga devuelve la misma operación; con otra carga se rechaza. Una respuesta de red perdida no autoriza generar otra clave. Reversos conservan historia y neutralizan efectos según dependencias.
 - Notas de cobro opcionales: máximo 500 caracteres, sin controles, espacios exteriores normalizados, vacía equivale a NULL. Se guardan atómicamente con el pago, forman parte del intento idempotente y son inmutables después de confirmar, incluso al revertir. No afectan importes.
 - La polla conserva su bolsa/derechos y comisión fija vigente. La acreditación a ahorro y el pago efectivo son efectos distintos; no se duplican premios ni caja.
+- En V11 la Polla financia varios juegos con el recaudo de un mes. El bruto consume presupuesto del mes a la fecha efectiva. Cada juego admite un premio vigente y los reversos conservan su historia. El derecho exige una cuota de $10.000 respaldada a la fecha del juego.
+- Desde 2027 el pago mensual crea una sola recepción de caja para las asignaciones de ahorro y Polla. La distribución automática cubre ahorro primero. Los pagos separados y parciales comparten el mismo control de pendientes por socio y mes.
 - Una cuenta final separa previsualización, obligación y pago efectivo. La compensación de préstamos no fabrica caja. Neto insuficiente requiere el flujo explícito de completar y recalcular.
 - Una diferencia de conciliación no crea un ajuste automático. Rendimiento bancario se reconoce cuando existe movimiento real.
 - No se considera cierre/archivo del ciclo una publicación de repartos. El cierre integral y comprobantes privados no están habilitados por esta entrega.

@@ -164,6 +164,7 @@ test('OTP, socio, aporte, prestamo, polla, recarga y usuario sin membresia', asy
   await goPolla(page);
   const pollaPanel = page.locator('section.polla-page');
   await expect(pollaPanel).toBeVisible();
+  await pollaPanel.getByText(/Recaudo y conciliaci.n administrativa/).click();
   await pollaPanel.getByRole('button', { name: 'Nueva polla' }).click();
   const newPolla = panelByHeading(page, 'Nueva polla');
   await fieldInPanel(newPolla, 'Nombre actividad').fill(`Polla E2E ${unique}`);
@@ -181,12 +182,13 @@ test('OTP, socio, aporte, prestamo, polla, recarga y usuario sin membresia', asy
   await pollaSheet.getByRole('button', { name: 'Guardar aporte' }).click();
   await expect(pollaSheet).toHaveCount(0);
 
-  await pollaPanel.getByRole('button', { name: 'Asignar ganador' }).click();
-  const prizeSheet = panelByHeading(page, 'Asignar ganador');
-  await fieldInPanel(prizeSheet, 'Ganador').selectOption({ label: memberName });
+  await pollaPanel.getByRole('button', { name: 'Registrar juego y ganador' }).click();
+  const prizeSheet = panelByHeading(page, 'Registrar juego y ganador');
   await fieldInPanel(prizeSheet, 'Premio bruto').fill('10.000');
-  await fieldInPanel(prizeSheet, 'Fecha premio').fill('2026-10-06');
-  await prizeSheet.getByRole('button', { name: 'Asignar premio' }).click();
+  await fieldInPanel(prizeSheet, 'Fecha del juego').fill('2026-10-06');
+  await fieldInPanel(prizeSheet, 'Tipo de juego').fill('Sorteo E2E');
+  await fieldInPanel(prizeSheet, 'Ganador').selectOption({ label: memberName });
+  await prizeSheet.getByRole('button', { name: 'Registrar juego' }).click();
   await expect(prizeSheet).toHaveCount(0);
   const prizeRow = pollaPanel.locator('[data-prize-row]').filter({ hasText: memberName });
   await expect(prizeRow.first()).toContainText(/Acreditado .*5\.000/);

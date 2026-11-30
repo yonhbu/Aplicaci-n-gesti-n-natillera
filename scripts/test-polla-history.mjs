@@ -12,7 +12,7 @@ const j=r=>`'${JSON.stringify(r)}'::jsonb`,preview=r=>`public.preview_polla_hist
 const confirm=`select public.confirm_polla_historical_rights('${a}',${j(rows)},(select hash from hp),'history-confirm-01')`;
 const checks=[];const ok=(q,label)=>checks.push(`select ok((${q}),'${label}');`);const fails=(q,label)=>checks.push(`select throws_ok($q$${q}$q$,'P0001',null,'${label}');`);
 ok(`(${preview(rows)}->>'total')::numeric=100000`,'Diez derechos respaldados, sin nuevo dinero');
-fails(`select public.award_polla_prize_to_capital('${a}','${f.ids[0]}','unverified-history-prize',100000,'2026-11-20')`,'Colectivo sin atribuir no habilita ganador');
+fails(`select public.award_polla_prize_to_capital('${a}','${f.ids[10]}','unverified-history-prize',100000,'2026-11-20')`,'Colectivo sin atribuir no habilita ganador');
 fails(`select ${preview([...rows,{...rows[0],cycle_member_id:f.ids[10]}])}`,'Tope del recaudo');
 fails(`select ${preview([...rows,rows[0]])}`,'Duplicación en propuesta');
 fails(`select ${preview([{...rows[0],cycle_member_id:f.ids[13]}])}`,'No participante con ahorros registrado queda excluido');

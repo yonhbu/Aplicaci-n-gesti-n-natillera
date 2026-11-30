@@ -88,7 +88,7 @@ select is((select status from public.loan_contracts where idempotency_key = 'loa
 select public.create_polla_activity('21000000-0000-0000-0000-000000000001', 2026, 10, 'Polla B');
 
 select lives_ok(
-  $$ select public.register_polla_contribution((select id from public.polla_activities where name = 'Polla B'), '41000000-0000-0000-0000-000000000001', 'polla-contrib-001', 10000, '2026-10-06') $$,
+  $$ select public.register_polla_contribution((select id from public.polla_activities where name = 'Polla B'), '41000000-0000-0000-0000-000000000001', 'polla-contrib-001', 40000, '2026-10-06') $$,
   'aporte polla entra a bolsa separada'
 );
 
