@@ -8,7 +8,7 @@ auditRuntime();
 const version = () => auditSql('select max(version) from supabase_migrations.schema_migrations;');
 assert.equal(version(), '20261127000100', 'El ensayo de actualización requiere TEST con esquema V10.');
 
-const fixture = readFileSync('supabase/tests/database/polla_v11_test.sql', 'utf8');
+const fixture = readFileSync('supabase/tests/database/polla_v11_test.sql', 'utf8').replace(/\r\n/g, '\n');
 const setupEnd = fixture.indexOf('set local role authenticated;\ncreate temporary view v11_budget');
 assert.ok(setupEnd > 0, 'No se encontró el inicio de las comprobaciones de V11.');
 const prefix = randomBytes(4).toString('hex');
@@ -16,6 +16,7 @@ const id = suffix => `${prefix}-0000-4000-8000-000000000${suffix}`;
 const auth = `select set_config('request.jwt.claim.sub','${id('001')}',true);`;
 auditSql(fixture.slice(0, setupEnd)
   .replace(/create extension if not exists pgtap;\s*select plan\(\d+\);/, '')
+  .replaceAll('v11-sql-', `v11-upgrade-${prefix}-`)
   .replaceAll('a1100000', prefix) + '\ncommit;');
 
 const entities = ['polla_activities', 'polla_participants', 'polla_contributions', 'polla_historical_rights',

@@ -15,7 +15,7 @@ Estado `READY_FOR_REVIEW`. Alcance de verificación en Supabase TEST `55421/5542
 
 Las migraciones `20261130000100` y `20261130000200` agregan vínculos y funciones. Su instalación crea una fila de juego por premio existente. Las contribuciones, partidas, operaciones y valores históricos se conservan. El saldo se deriva del ledger y se coteja con los aportes `posted` menos los premios brutos vigentes. El corte contable usa la fecha efectiva de la operación y el presupuesto usa el mes al que pertenece la actividad.
 
-La RPC adquiere un bloqueo de ciclo antes de leer el saldo y mantiene el bloqueo hasta confirmar juego, premio y crédito. Las contribuciones, confirmaciones de derechos históricos, reversos y liquidaciones relevantes comparten ese orden. Cualquier premio debe caber en el saldo mensual y global desde la fecha efectiva seleccionada, incluidos cortes posteriores ya registrados. Para proteger dependencias se exige revertir los premios vigentes del mes antes de revertir sus aportes. Las liquidaciones, entregas y comisiones utilizadas mantienen sus controles previos.
+La RPC adquiere un bloqueo de ciclo antes de leer el saldo y mantiene el bloqueo hasta confirmar juego, premio y crédito. Las contribuciones, confirmaciones de derechos históricos, reversos y liquidaciones relevantes comparten ese orden. Dos confirmaciones de meses distintos del mismo ciclo pueden esperar entre sí porque ambas comprueban la bolsa global. Cualquier premio debe caber en el saldo mensual y global desde la fecha efectiva seleccionada, incluidos cortes posteriores ya registrados. Para proteger dependencias se exige revertir los premios vigentes del mes antes de revertir sus aportes. Las liquidaciones, entregas y comisiones utilizadas mantienen sus controles previos.
 
 Para ganar se requieren $10.000 de aportes contabilizados o derechos V10 respaldados para el mes y a la fecha real del juego. Un retiro posterior conserva el derecho. Con liquidación vigente, el premio queda para entrega separada. Las fuentes de meses distintos se mantienen separadas. Un saldo sin período se identifica en la conciliación y queda fuera de la capacidad de gasto de cada mes.
 
@@ -42,9 +42,11 @@ El segundo juego sintético de junio aplica $50.000 brutos, $5.000 de comisión 
 
 ## Puerta de revisión para datos reales
 
-En una copia restaurada del origen, conservar una exportación financiera antes de migrar, aplicar las dos migraciones y comparar premios, derechos, aportes, operaciones y ledger. Usar `polla_monthly_reconciliation` para obtener totales por mes y desglosar lo asignado, lo vinculado a otro año y lo que carece de vínculo. Usar `polla_reconciliation_matrix` para seguir el detalle V10 por fuente de 2026. Comparar enero, marzo y junio con sus identificadores, acreditar el origen de cualquier diferencia y confirmar que el total del ledger coincida antes y después de la migración. El despliegue del frontend requiere que ambas RPC estén disponibles en el destino aprobado.
+En una copia restaurada del origen, conservar una exportación financiera antes de migrar, aplicar las dos migraciones y comparar premios, derechos, aportes, operaciones y ledger. Usar `polla_monthly_reconciliation` para obtener totales por mes y desglosar lo asignado, lo vinculado a otro año y lo que carece de vínculo. Usar `polla_reconciliation_matrix` para seguir el detalle V10 por fuente de 2026. Comparar enero, marzo y junio con sus identificadores, acreditar el origen de cualquier diferencia y confirmar que el total del ledger coincida antes y después de la migración. El despliegue del frontend requiere las migraciones y RPC V11 en el destino aprobado.
 
 El inventario del respaldo `natillera-manager.workspace.v3` pasa a 46 colecciones. El restaurador conserva la comprobación estricta de versión. Un respaldo V10 se restaura primero en un destino V10 vacío y luego se migra. Cada discrepancia real y la decisión de aplicar a producción siguen pendientes de revisión de Juan.
+
+En TEST, el ensayo de actualización comparó nueve colecciones con datos V10 ya registrados. Los cinco premios históricos, las diez atribuciones de junio, sus fuentes y el ledger coincidieron antes y después. La restauración de una exportación V11 con recibo combinado comparó 46 colecciones y devolvió cero diferencias y cero operaciones desbalanceadas.
 
 ## Reproducción en TEST
 
@@ -55,4 +57,4 @@ node scripts/test-polla-history-matrix.mjs
 node node_modules/@playwright/test/cli.js test --config playwright.polla-audit.config.ts
 ```
 
-Para comprobar la actualización con datos ya registrados, preparar una instancia descartable en V10 con el CLI `supabase db reset --local --version 20261127000100 --workdir .supabase-test`. Ejecutar `node scripts/test-polla-v11-upgrade.mjs`. El ensayo exige el esquema V10 y verifica TEST antes de escribir. Crea un conjunto sintético que incluye enero, marzo, junio y los derechos V10, compara las filas tras migrar y restaura las 46 colecciones en una transacción de TEST que termina con `ROLLBACK`.
+Para comprobar la actualización con datos ya registrados, preparar una instancia descartable en V10 con `node node_modules/supabase/dist/supabase.js db reset --local --version 20261127000100 --workdir .supabase-test`. Ejecutar `node scripts/test-polla-v11-upgrade.mjs`. El ensayo exige el esquema V10 y verifica TEST antes de escribir. Crea un conjunto sintético que incluye enero, marzo, junio y los derechos V10, compara las filas tras migrar y restaura las 46 colecciones en una transacción de TEST que termina con `ROLLBACK`.

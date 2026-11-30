@@ -25,7 +25,7 @@ La RPC `polla_reconciliation_matrix` devuelve por UUID contribuciones posted, co
 
 Los derechos confirmados no se editan desde cliente; el recaudo fuente queda protegido contra actualización/reverso mientras los respalde. No hay borrado/reasignación automática ni recuperación de canceladas. Un error de identificación requiere un procedimiento de corrección revisado, no SQL improvisado sobre registros confirmados. RLS permite lectura solo a administradores del workspace; solo RPC autorizada confirma. No se alteran migraciones históricas, importes existentes ni liquidaciones.
 
-Una actividad ya premiada puede conservar remanente contable. Ese saldo no autoriza un segundo premio del mismo UUID, completar cuotas ausentes, trasladarlo a otro juego o recalcular el premio anterior: su distribución requiere decisión y procedimiento revisados. Una respuesta perdida tampoco demuestra rechazo; conservar el mismo intento y consultar los registros confirmados antes de iniciar otro.
+En V10, una actividad ya premiada podía conservar un remanente sujeto a revisión. V11 lo incorpora al presupuesto de su mes y exige validación del ledger para financiar otro juego. Una respuesta perdida mantiene el intento original pendiente de verificación. Reintentar con la misma clave y comprobar los registros confirmados antes de iniciar otro.
 
 Una atribución parcial no certifica el padrón completo: el importe restante continúa sin identificar. Antes de celebrar el juego deben revisarse las identidades y los pendientes; no declarar derechos inexistentes ni excluir posibles aportantes para completar una pantalla. La validación financiera vigente del ganador sigue exigiendo su cuota completa, sin inventar una regla nueva para distribuir el remanente.
 

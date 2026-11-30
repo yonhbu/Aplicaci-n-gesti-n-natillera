@@ -1,10 +1,10 @@
 begin;
 create extension if not exists pgtap;
-select plan(33);
+select plan(37);
 
 insert into auth.users(id, aud, role, email) values
-  ('a1100000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'v11-admin@example.test'),
-  ('a1100000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'v11-outsider@example.test');
+  ('a1100000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'v11-sql-admin@example.test'),
+  ('a1100000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'v11-sql-outsider@example.test');
 insert into public.workspaces(id, name) values ('a1100000-0000-4000-8000-000000000003', 'Polla V11 TEST');
 insert into public.workspace_users values ('a1100000-0000-4000-8000-000000000003', 'a1100000-0000-4000-8000-000000000001', 'admin');
 insert into public.cycles(id, workspace_id, year, name, starts_on, closes_on, status, settlement_rules_version) values
@@ -75,6 +75,13 @@ create temporary view v11_june_args as select id from public.polla_activities wh
 select lives_ok($$select public.register_polla_game((select id from v11_june_args),'a1100000-0000-4000-8000-000000000202','v11-second-june',50000,'2026-06-20','Fútbol')$$, 'Junio admite un segundo juego de 50000');
 select is((select (month->>'available')::numeric from v11_budget where month->>'period_month'='6'), 0::numeric, 'Junio agotado');
 select is((select count(distinct game_id) from public.polla_prizes where activity_id=(select id from v11_june_args)),2::bigint,'Los dos premios corresponden a juegos distintos');
+reset role;
+select throws_ok($$insert into public.polla_prizes(workspace_id,cycle_id,activity_id,game_id,winner_cycle_member_id,award_operation_id,
+  idempotency_key,gross_amount,admin_commission,net_amount,awarded_at)
+  select workspace_id,cycle_id,activity_id,game_id,winner_cycle_member_id,award_operation_id,
+    'v11-duplicate-game',gross_amount,admin_commission,net_amount,awarded_at
+  from public.polla_prizes where idempotency_key='v11-second-june'$$,'23505',null,'Restricción impide dos premios vigentes en un mismo juego');
+set local role authenticated;
 select is((select sum(amount) from public.member_capital_credits where cycle_member_id='a1100000-0000-4000-8000-000000000202'),45000::numeric,'Neto acreditado sin debitar la bolsa otra vez');
 select lives_ok($$select public.register_polla_game((select id from v11_june_args),'a1100000-0000-4000-8000-000000000202','v11-second-june',50000,'2026-06-20','Fútbol')$$,'Reintento exacto aun con mes agotado');
 select throws_ok($$select public.register_polla_game((select id from v11_june_args),'a1100000-0000-4000-8000-000000000202','v11-second-june',50000,'2026-06-20','Lotería')$$,'P0001',null,'Clave repetida con tipo distinto se rechaza');
@@ -101,6 +108,15 @@ select lives_ok($$select public.register_monthly_member_receipt('a1100000-0000-4
 select is(jsonb_array_length(public.polla_game_options('a1100000-0000-4000-8000-000000000005',2,'2027-01-17')->'winner_ids'),1,'Dos pagos válidos confieren un solo derecho');
 select is((public.link_existing_savings_contribution_to_ledger((select id from public.savings_contributions where receipt_operation_id=(select id from v11_receipt)))).id,
   (select id from v11_receipt),'El enlace histórico de ahorro devuelve el recibo sin duplicar caja');
+select public.create_bank_account('a1100000-0000-4000-8000-000000000005','Banco de recibos TEST','TEST','');
+select lives_ok($$select public.register_monthly_member_receipt('a1100000-0000-4000-8000-000000000302',2,'2027-01-17',45000,
+  'savings','bank_transfer',(select id from public.bank_accounts where display_name='Banco de recibos TEST'),45000,0,'v11-savings-bank')$$,
+  'Un socio sin Polla puede recibir ahorro parcial por banco');
+select is((select l.amount from public.ledger_entries l join public.financial_operations o on o.id=l.operation_id
+  where o.idempotency_key='v11-savings-bank' and l.account='cash' and l.liquidity_location='bank'
+  and l.bank_account_id=(select id from public.bank_accounts where display_name='Banco de recibos TEST')),45000::numeric,'La entrada de caja llega a la cuenta receptora');
+select throws_ok($$select public.register_monthly_member_receipt('a1100000-0000-4000-8000-000000000301',3,'2027-01-17',160000,
+  'automatic','cash',null,149000,11000,'v11-outdated-receipt')$$,'P0001',null,'El registro rechaza una distribución desactualizada');
 select ok(not has_table_privilege('authenticated','public.polla_games','INSERT, UPDATE, DELETE'),'Escritura de juegos reservada a las RPC');
 select is((select count(*) from (select operation_id from public.ledger_entries group by operation_id having sum(amount)<>0) b),0::bigint,'El ledger permanece balanceado');
 set local request.jwt.claim.sub = 'a1100000-0000-4000-8000-000000000002';

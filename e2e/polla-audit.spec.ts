@@ -195,14 +195,24 @@ test('concurrencia HTTP: dos actividades del mes compiten por el mismo presupues
 test('doble clic, respuesta perdida y reintento conservan una sola premiación',async({page},info)=>{
  await login(page);await activity(page,'mayo','Mayo');const before=snapshot(),keys:string[]=[];
  await page.route('**/rest/v1/rpc/register_polla_game',async route=>{keys.push(route.request().postDataJSON().p_idempotency_key);const result=await route.fetch();if(keys.length===1){await result.body();await route.abort('failed');}else await route.fulfill({response:result});});
- const sheet=await award(page);await sheet.getByRole('button',{name:'Registrar juego',exact:true}).dblclick();await expect(sheet).toContainText('No se pudo conectar');await expect(sheet.getByRole('button',{name:'Reintentar registro',exact:true})).toBeEnabled();await sheet.getByRole('button',{name:'Reintentar registro',exact:true}).click();await expect(sheet).toHaveCount(0);
+ const sheet=await award(page);await sheet.getByRole('button',{name:'Registrar juego',exact:true}).dblclick();
+ await expect(page.getByText(/No se pudo confirmar si la operación quedó guardada/)).toBeVisible();
+ await expect(sheet).toContainText('Reintenta con los mismos datos');
+ await page.reload();await activity(page,'mayo','Mayo');
+ await expect(page.getByText('Mes agotado',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Reintentar registro de juego',exact:true}).click();
+ await sheet.getByRole('button',{name:'Reintentar registro',exact:true}).click();await expect(sheet).toHaveCount(0);
  expect(keys).toHaveLength(2);expect(keys[0]).toBe(keys[1]);const after=snapshot();expect(after.polla_prizes.filter((x:any)=>x.activity_id===f.activities.mayo)).toHaveLength(1);expect(delta(before,after,'admin_payable')).toBe('-5000.00');await evidence(info,'reintento-sin-duplicar',before,after);
 });
 test('reverso UI restaura bolsa y crédito; cancelación conserva historia sin borrar aportes',async({page},info)=>{
  await login(page);await activity(page,'mayo','Mayo');const before=snapshot();const sheet=await award(page);await sheet.getByRole('button',{name:'Registrar juego',exact:true}).click();await expect(sheet).toHaveCount(0);
  await page.locator('[data-prize-row]').filter({hasText:f.names[0]}).getByRole('button',{name:'Anular premio',exact:true}).click();const undo=page.getByRole('dialog');await undo.getByLabel(/Motivo/).fill('Anulación sintética de premio');await undo.getByRole('button',{name:/Confirmar anulación/}).click();await expect(undo).toHaveCount(0);
  const reversed=snapshot();for(const key of new Set([...Object.keys(balances(before)),...Object.keys(balances(reversed))]))expect(delta(before,reversed,key)).toBe('0.00');expect(reversed.polla_prizes[0].status).toBe('reversed');balanced(reversed);
- await activity(page,'noviembre','Noviembre');await page.getByRole('button',{name:'Cancelar polla',exact:true}).click();await page.getByRole('dialog').getByLabel(/Motivo/).fill('Cancelación sintética sin recaudo');await page.getByRole('dialog').getByRole('button',{name:'Confirmar cancelación',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
+ await activity(page,'noviembre','Noviembre');await page.getByRole('button',{name:'Cancelar polla',exact:true}).click();
+ await page.getByRole('dialog').getByLabel(/Motivo/).fill('Cancelación sintética sin recaudo');
+ const cancellation = page.waitForResponse(response => response.url().endsWith('/rpc/cancel_polla_activity'));
+ await page.getByRole('dialog').getByRole('button',{name:'Confirmar cancelación',exact:true}).click();
+ expect((await cancellation).status()).toBe(200);await expect(page.getByRole('dialog')).toHaveCount(0,{timeout:30_000});
  await page.getByRole('button',{name:/Ver actividades canceladas/}).click();await expect(page.getByText(/Cancelada\. Esta actividad/)).toBeVisible();await expect(page.getByRole('button',{name:'Registrar juego y ganador',exact:true})).toBeDisabled();
  const after=snapshot();expect(after.polla_contributions).toEqual(before.polla_contributions);await evidence(info,'reverso-cancelación',before,after);
 });

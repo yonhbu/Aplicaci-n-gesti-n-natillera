@@ -2542,7 +2542,8 @@ function MonthlyReceiptForm({ cycle, cycleMembers, bankAccounts, initialMemberId
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
-  const recovery = readPendingFinancialOperation(scope);
+  const attempt = readPendingFinancialOperation(scope);
+  const recovery = pending && !restored && attempt?.status !== 'uncertain' ? null : attempt;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -3665,7 +3666,8 @@ export function PollaPanel({
   const monthState = budget?.issue ? 'Con incidencia' : !budget || new Decimal(budget.collected).isZero() ? 'Sin recaudo'
     : new Decimal(budget.available).isZero() ? 'Mes agotado' : new Decimal(budget.consumed).gt(0) ? 'Parcialmente jugado' : 'Disponible';
   const gameScope = `polla:game:${cycle.id}:${selectedMonth}`;
-  const recovery = readPendingFinancialOperation(gameScope);
+  const attempt = readPendingFinancialOperation(gameScope);
+  const recovery = pending && attempt?.status !== 'uncertain' ? null : attempt;
   const options = gameOptions?.date === prizeAwardedAt && gameOptions.month === selectedMonth ? gameOptions.data : null;
   const winnerMembers = cycleMembers.filter(item => options?.winner_ids.includes(item.id));
   const monthPrizes = prizes.filter(prize => {
@@ -3971,7 +3973,7 @@ export function PollaPanel({
       ) : null}
 
       {sheet === 'prize' ? (
-        <Sheet title="Registrar juego y ganador" onClose={() => setSheet(null)}>
+        <Sheet title="Registrar juego y ganador" onClose={() => setSheet(null)} closeDisabled={pending}>
           <form onSubmit={submitPrize} className="sheet-form">
             <p className="sheet-sub">Presupuesto de {months[selectedMonth - 1].toLowerCase()} de {cycle.year}</p>
             {formError ? <InlineNotice tone="danger">{formError}</InlineNotice> : null}
