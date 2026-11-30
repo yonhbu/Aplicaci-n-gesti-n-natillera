@@ -4,7 +4,11 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import type {Cycle,CycleMember,PollaActivity,PollaContribution,MemberSettlement} from '../lib/types';
 const mocks=vi.hoisted(()=>({create:vi.fn(),award:vi.fn()}));
 vi.mock('../lib/supabase',()=>({supabase:{}}));
-vi.mock('../data/polla',async original=>({...await original<object>(),createPollaActivity:mocks.create,awardPollaPrizeToCapital:mocks.award}));
+vi.mock('../data/polla',async original=>({...await original<object>(),createPollaActivity:mocks.create,registerPollaGame:mocks.award,
+  getPollaMonthlyReconciliation: async () => ({months: [{period_year: 2026, period_month: 3, collected: '20000', consumed: '0', available: '20000'}],
+    global_pool: '20000', assigned_pool: '20000', unassigned_pool: '0', other_period_pool: '0'}),
+  getPollaGameOptions: async () => ({spendable: '20000', commission: '5000', winner_ids: ['activo', 'retirado']})
+}));
 import {PollaPanel} from './App';
 const cycle={id:'polla-cycle',year:2026,starts_on:'2026-01-01',closes_on:'2026-12-05',status:'active',settlement_rules_version:'fin03-2026'} as Cycle;
 const activity={id:'a',name:'Marzo A',period_year:2026,period_month:3,status:'open'} as PollaActivity;
@@ -15,10 +19,14 @@ afterEach(cleanup);
 function show(activities=[activity],contributions=[paid('activo'),paid('retirado')]){
  render(<PollaPanel cycle={cycle} cycleMembers={[member('activo'),member('retirado','withdrawn'),member('sin-aporte'),member('revertido')]} activities={activities} contributions={contributions} prizes={[]} ledgerEntries={[]} onSaved={vi.fn().mockResolvedValue(undefined)} onError={vi.fn()}/>);
 }
-it('ofrece como ganador solo derechos completos de la actividad, conservando al retirado que pagó',()=>{
+it('ofrece los derechos mensuales confirmados por SQL, incluido el retirado que pagó',async()=>{
  show([activity],[paid('activo'),paid('retirado'),paid('revertido','reversed')]);
- fireEvent.click(screen.getByRole('button',{name:'Asignar ganador'}));
- const choices=within(screen.getByRole('combobox',{name:'Ganador'})).getAllByRole('option').map(x=>x.getAttribute('value'));
+ const action = screen.getByRole('button',{name:'Registrar juego y ganador'});
+ await waitFor(() => expect(action).toBeEnabled());
+ fireEvent.click(action);
+ const selection=screen.getByRole('combobox',{name:'Ganador'});
+ await waitFor(() => expect(selection).toBeEnabled());
+ const choices=within(selection).getAllByRole('option').map(x=>x.getAttribute('value'));
  expect(choices).toEqual(['','activo','retirado']);
 });
 it('control: conserva la validación autoritativa de la cuota duplicada',()=>{
@@ -45,8 +53,10 @@ it('selecciona el UUID de la actividad recién creada en el mismo mes',async()=>
 });
 it('conserva consulta de una actividad cancelada y bloquea nuevas operaciones',()=>{
  show([{...activity,cancelled_at:'2026-11-20T10:00:00Z',status:'closed'}]);
+ fireEvent.click(within(screen.getByRole('group',{name:'Mes de la polla'})).getByRole('button',{name:'Marzo'}));
+ fireEvent.click(screen.getByText('Recaudo y conciliación administrativa'));
  fireEvent.click(screen.getByRole('button',{name:/Ver actividades canceladas/}));
  expect(screen.getByText(/Cancelada/)).toBeVisible();
  expect(screen.getByRole('button',{name:'Registrar aporte'})).toBeDisabled();
- expect(screen.getByRole('button',{name:'Asignar ganador'})).toBeDisabled();
+ expect(screen.getByRole('button',{name:'Registrar juego y ganador'})).toBeDisabled();
 });

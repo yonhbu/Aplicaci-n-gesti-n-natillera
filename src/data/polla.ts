@@ -29,7 +29,7 @@ export async function listPollaPrizes(cycleId: string): Promise<PollaPrize[]> {
   return fetchAllPages(async (from, to) => {
     const { data, error } = await supabase
       .from('polla_prizes')
-      .select('*')
+      .select('*,game:polla_games(game_type,played_on)')
       .eq('cycle_id', cycleId)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
@@ -158,4 +158,60 @@ export async function listMemberCapitalCredits(cycleId: string): Promise<MemberC
     if (error) throw new Error(error.message);
     return (data ?? []) as MemberCapitalCredit[];
   });
+}
+
+export interface PollaMonthBudget {
+  period_year: number;
+  period_month: number;
+  collected: string;
+  consumed: string;
+  available: string;
+  discrepancy: string;
+  issue: boolean;
+}
+
+export interface PollaMonthlyReconciliation {
+  months: PollaMonthBudget[];
+  global_pool: string;
+  assigned_pool: string;
+  other_period_pool: string;
+  unassigned_pool: string;
+}
+
+export async function getPollaMonthlyReconciliation(cycleId: string): Promise<PollaMonthlyReconciliation> {
+  const { data, error } = await supabase.rpc('polla_monthly_reconciliation', { p_cycle_id: cycleId });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export interface PollaGameOptions {
+  spendable: string;
+  commission: string;
+  winner_ids: string[];
+}
+
+export async function getPollaGameOptions(cycleId: string, month: number, playedOn: string): Promise<PollaGameOptions> {
+  const { data, error } = await supabase.rpc('polla_game_options', { p_cycle_id: cycleId, p_month: month, p_played_on: playedOn });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export interface PollaGameDraft {
+  activityId: string;
+  winnerCycleMemberId: string;
+  grossAmount: string;
+  playedOn: string;
+  gameType: string;
+}
+
+export async function registerPollaGame(input: PollaGameDraft, idempotencyKey: string) {
+  const { error } = await supabase.rpc('register_polla_game', {
+    p_activity_id: input.activityId,
+    p_winner_cycle_member_id: input.winnerCycleMemberId,
+    p_idempotency_key: idempotencyKey,
+    p_gross_amount: input.grossAmount,
+    p_played_on: input.playedOn,
+    p_game_type: input.gameType
+  });
+  if (error) throw new Error(error.message);
 }

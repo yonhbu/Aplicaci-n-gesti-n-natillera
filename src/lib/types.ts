@@ -43,6 +43,7 @@ export interface CycleMember {
 
 export interface SavingsContribution {
   id: string;
+  receipt_operation_id?: string | null;
   status?: 'posted' | 'reversed';
   workspace_id: string;
   cycle_id: string;
@@ -199,6 +200,8 @@ export interface PollaContribution {
 
 export interface PollaPrize {
   id: string;
+  game_id?: string;
+  game?: { game_type: string; played_on: string | null } | null;
   workspace_id: string;
   cycle_id: string;
   activity_id: string;

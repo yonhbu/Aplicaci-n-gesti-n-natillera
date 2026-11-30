@@ -76,7 +76,7 @@ select throws_ok(
   null, null, 'Annie no puede pagar pollas nuevas despues de retirarse'
 );
 select lives_ok(
-  $$ select public.award_polla_prize_to_capital((select id from public.polla_activities where name = 'Polla agosto FIN03'), '49300000-0000-0000-0000-000000000001', 'fin03-award-a', 50000, '2026-10-01') $$,
+  $$ select public.award_polla_prize_to_capital((select id from public.polla_activities where name = 'Polla agosto FIN03'), '49300000-0000-0000-0000-000000000001', 'fin03-award-a', 25000, '2026-10-01') $$,
   'Annie gana la polla de agosto que pago antes de retirarse'
 );
 select is((select status from public.polla_prizes where idempotency_key = 'fin03-award-a'), 'pending_payment', 'el premio de una retirada no se acredita a un ahorro ya liquidado');
@@ -144,10 +144,10 @@ select throws_ok(
   $$ select public.award_polla_prize((select id from public.polla_activities where name = 'Polla septiembre FIN03'), '49300000-0000-0000-0000-000000000002', 'fin04-award-b', 20000, '2026-09-20') $$,
   null, null, 'award_polla_prize directo tampoco premia un aporte parcial'
 );
-select public.award_polla_prize((select id from public.polla_activities where name = 'Polla septiembre FIN03'), '49300000-0000-0000-0000-000000000004', 'fin04-award-d', 20000, '2026-09-20');
+select public.award_polla_prize((select id from public.polla_activities where name = 'Polla septiembre FIN03'), '49300000-0000-0000-0000-000000000004', 'fin04-award-d', 15000, '2026-09-20');
 select throws_ok(
   $$ select public.award_polla_prize((select id from public.polla_activities where name = 'Polla septiembre FIN03'), '49300000-0000-0000-0000-000000000004', 'fin04-award-d2', 20000, '2026-09-21') $$,
-  null, null, 'una polla no tiene dos premios'
+  null, null, 'un mes agotado no admite otro premio'
 );
 
 -- FIN-04: premio historico sin verificar fuera de la liquidacion y bloqueado.

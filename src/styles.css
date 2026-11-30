@@ -2153,6 +2153,20 @@ input:focus, select:focus { border-color: var(--green-500); box-shadow: 0 0 0 3p
 .month-chip:hover:not(:disabled) { background: rgba(255, 255, 255, 0.18); }
 .month-chip[aria-pressed="true"] { background: #ffffff; color: var(--indigo-900); }
 .polla-block, .movement-group { display: grid; gap: 10px; }
+.polla-page .hero-band-top { flex-wrap: wrap; }
+.polla-page .hero-button, .polla-page .month-chip { min-height: 44px; }
+.polla-page .hero-pill { justify-self: start; margin: 0; }
+.polla-budget { display: grid; gap: 14px 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.polla-budget > div:first-child { grid-column: 1 / -1; }
+.polla-budget dt { color: #d8d6f7; line-height: 1.3; }
+.polla-budget dd { font-size: 1.2rem; font-variant-numeric: tabular-nums; font-weight: 700; margin: 4px 0 0; overflow-wrap: anywhere; }
+.polla-budget > div:first-child dd { font-size: clamp(1.75rem, 5vw, 2.5rem); }
+.polla-admin > summary { cursor: pointer; font-weight: 700; padding-block: 10px; }
+.polla-admin-balances { display: grid; gap: 6px; padding-block: 8px; }
+.polla-preview { background: var(--color-surface-muted); border-radius: 12px; display: grid; gap: 10px; margin: 0; padding: 12px; }
+.polla-preview > div { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+.polla-preview dd { font-variant-numeric: tabular-nums; font-weight: 700; margin: 0; }
+.monthly-receipt-fields { border: 0; margin: 0; min-inline-size: 0; padding: 0; }
 .section-head { align-items: center; display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: space-between; padding: 0 4px; }
 .section-head h3 { font-size: 1.05rem; margin: 0; }
 .section-head-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
@@ -2167,8 +2181,8 @@ input:focus, select:focus { border-color: var(--green-500); box-shadow: 0 0 0 3p
 .prize-list { background: #ffffff; border-radius: 22px; box-shadow: var(--card-shadow); display: grid; list-style: none; margin: 0; padding: 4px 14px; }
 .prize-row { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; padding: 12px 0; }
 .prize-row + .prize-row { border-top: 1px solid #eef2ef; }
-.prize-row .row-main { min-width: 160px; }
-.prize-row .row-sub { white-space: normal; }
+.prize-row .row-main { flex: 1 1 min(100%, 160px); min-width: 0; }
+.prize-row .row-sub { overflow-wrap: anywhere; white-space: normal; }
 .prize-row .button { min-height: 40px; padding: 0 14px; }
 .tag { background: #eef0f6; border-radius: 6px; color: #4a5a6e; font-size: 0.7rem; font-weight: 700; justify-self: start; padding: 2px 7px; }
 

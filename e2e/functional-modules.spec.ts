@@ -139,6 +139,7 @@ test('socios A/B, edición, aporte completo y parcial, polla y premio acreditado
   await expect(row).toContainText('125.000,00');
 
   await page.goto('/#/polla');
+  await page.locator('.polla-admin > summary').click();
   await page.getByRole('button', { name: 'Nueva polla', exact: true }).click();
   const sheet = page.getByRole('dialog');
   const activityName = 'Polla sintética ' + suffix;
@@ -155,11 +156,12 @@ test('socios A/B, edición, aporte completo y parcial, polla y premio acreditado
   await sheet.getByLabel('Fecha aporte', { exact: true }).fill('2026-10-26');
   await sheet.getByRole('button', { name: 'Guardar aporte', exact: true }).click();
   await closed(sheet);
-  await page.getByRole('button', { name: 'Asignar ganador', exact: true }).click();
-  await sheet.getByRole('combobox', { name: 'Ganador', exact: true }).selectOption({ label: updatedName });
+  await page.getByRole('button', { name: 'Registrar juego y ganador', exact: true }).click();
+  await sheet.getByLabel('Tipo de juego').fill('Sorteo TEST');
   await sheet.getByLabel('Premio bruto', { exact: true }).fill('10000');
-  await sheet.getByLabel('Fecha premio', { exact: true }).fill('2026-10-26');
-  await sheet.getByRole('button', { name: 'Asignar premio', exact: true }).click();
+  await sheet.getByLabel('Fecha del juego', { exact: true }).fill('2026-10-26');
+  await sheet.getByRole('combobox', { name: 'Ganador', exact: true }).selectOption({ label: updatedName });
+  await sheet.getByRole('button', { name: 'Registrar juego', exact: true }).click();
   await closed(sheet);
   const after = await state(page);
   expect(after.tables.polla_prizes.filter(p => p.winner_cycle_member_id === member)).toHaveLength(1);
@@ -169,6 +171,7 @@ test('socios A/B, edición, aporte completo y parcial, polla y premio acreditado
   expect(after.tables.savings_contributions.filter(c => c.cycle_member_id === member)).toHaveLength(2);
   expect(after.unbalanced).toEqual([]);
   await page.reload();
+  await page.getByRole('button', { name: 'Octubre', exact: true }).click();
   await expect(page.locator('[data-prize-row]').filter({ hasText: updatedName }).first()).toContainText('5.000');
   await page.screenshot({ path: info.outputPath('polla-capital-and-commission.png'), fullPage: true });
 });
@@ -375,20 +378,22 @@ test('correcciones de ahorro y polla: reversos por UI neutralizan importes y can
 
   const activityName = 'Polla corregida ' + crypto.randomUUID().slice(0, 8);
   await page.goto('/#/polla');
+  await page.locator('.polla-admin > summary').click();
   await page.getByRole('button', { name: 'Nueva polla', exact: true }).click();
   await dialog.getByLabel('Nombre actividad').fill(activityName);
-  await dialog.getByRole('combobox', { name: 'Mes', exact: true }).selectOption('10');
+  await dialog.getByRole('combobox', { name: 'Mes', exact: true }).selectOption('2');
   await dialog.getByRole('button', { name: 'Crear actividad', exact: true }).click(); await closed(dialog);
-  await page.getByRole('button', { name: 'Octubre', exact: true }).click();
+  await page.getByRole('button', { name: 'Febrero', exact: true }).click();
   await page.getByRole('button', { name: activityName, exact: true }).click();
   await page.getByRole('button', { name: 'Registrar aporte', exact: true }).click();
   await dialog.getByRole('combobox', { name: 'Participante', exact: true }).selectOption({ label: name });
   await dialog.getByLabel('Aporte polla', { exact: true }).fill('10000');
   await dialog.getByRole('button', { name: 'Guardar aporte', exact: true }).click(); await closed(dialog);
-  await page.getByRole('button', { name: 'Asignar ganador', exact: true }).click();
+  await page.getByRole('button', { name: 'Registrar juego y ganador', exact: true }).click();
+  await dialog.getByLabel('Tipo de juego').fill('Sorteo TEST');
   await dialog.getByRole('combobox', { name: 'Ganador', exact: true }).selectOption({ label: name });
   await dialog.getByLabel('Premio bruto', { exact: true }).fill('10000');
-  await dialog.getByRole('button', { name: 'Asignar premio', exact: true }).click(); await closed(dialog);
+  await dialog.getByRole('button', { name: 'Registrar juego', exact: true }).click(); await closed(dialog);
   current = await state(page);
   const prize = current.tables.polla_prizes.find(p => p.winner_cycle_member_id === member);
   expect(prize).toBeTruthy();

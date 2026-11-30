@@ -41,7 +41,7 @@ select throws_ok($$select public.reverse_financial_operation((select operation_i
 select public.create_polla_activity('f5030000-0000-4000-8000-000000000003',2026,9,'Synthetic prize');
 select public.register_polla_contribution((select id from public.polla_activities where name='Synthetic prize'),'f5030000-0000-4000-8000-000000000005','ops-polla',10000,'2026-09-01');
 create temporary table ops_prize as select id from public.award_polla_prize_to_capital((select id from public.polla_activities where name='Synthetic prize'),'f5030000-0000-4000-8000-000000000005','ops-prize',10000,'2026-09-01');
-select throws_ok($$select public.reverse_financial_operation((select operation_id from public.polla_contributions where idempotency_key='ops-polla'),'ops-undo-contribution-early','2026-09-01','Mistake')$$,'P0001','Primero revierta el premio de esta polla antes de retirar sus aportes.','cannot remove funding from active prize');
+select throws_ok($$select public.reverse_financial_operation((select operation_id from public.polla_contributions where idempotency_key='ops-polla'),'ops-undo-contribution-early','2026-09-01','Mistake')$$,'P0001','Primero revierta los premios vigentes de este mes antes de retirar sus aportes.','cannot remove funding from active prize');
 select lives_ok($$select public.reverse_polla_prize((select id from ops_prize),'ops-undo-prize','2026-09-01','Wrong winner')$$,'credited prize reversed atomically');
 select is((select status from public.polla_prizes where id=(select id from ops_prize)),'reversed','prize removed from active list');
 select ok((select reversed_at is not null from public.member_capital_credits where prize_id=(select id from ops_prize)),'capital credit reversed without deleting trace');
