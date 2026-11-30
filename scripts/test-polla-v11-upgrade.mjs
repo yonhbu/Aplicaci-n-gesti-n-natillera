@@ -17,6 +17,7 @@ const auth = `select set_config('request.jwt.claim.sub','${id('001')}',true);`;
 auditSql(fixture.slice(0, setupEnd)
   .replace(/create extension if not exists pgtap;\s*select plan\(\d+\);/, '')
   .replaceAll('v11-sql-', `v11-upgrade-${prefix}-`)
+  .replace('Polla V11 SQL TEST', `Polla V11 upgrade ${prefix}`)
   .replaceAll('a1100000', prefix) + '\ncommit;');
 
 const entities = ['polla_activities', 'polla_participants', 'polla_contributions', 'polla_historical_rights',

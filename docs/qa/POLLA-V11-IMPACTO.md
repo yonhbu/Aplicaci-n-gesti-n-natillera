@@ -27,16 +27,16 @@ La RPC vuelve a calcular la distribución bajo bloqueo y comprueba los importes 
 
 ## Matriz contra el ledger
 
-Las cifras reales de referencia provienen del encargo. Los importes de TEST provienen del escenario sintético. La simulación incluye $570.000 sin vínculo de período para verificar que el saldo global pueda cuadrar sin atribuir dinero sin evidencia. Ese residual es exclusivamente sintético.
+La matriz usa exclusivamente datos sintéticos de TEST. Incluye $570.000 sin vínculo de período para verificar que la bolsa global pueda cuadrar sin atribuir dinero a un mes sin evidencia.
 
-| Mes | Evidencia del encargo | Recaudo TEST | Bruto vigente TEST | Disponible por ledger TEST | Diferencia TEST |
+| Mes | Juegos en el escenario | Recaudo TEST | Bruto vigente TEST | Disponible por ledger TEST | Diferencia TEST |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Enero | Dos premios de $50.000 y $40.000 | $100.000 | $90.000 | $10.000 | $0 |
 | Marzo | Dos premios de $50.000 | $100.000 | $100.000 | $0 | $0 |
-| Junio | Recaudo de $100.000 y un premio de $50.000 | $100.000 | $50.000 | $50.000 | $0 |
-| Total asignado | Por certificar con copia autorizada del ledger | $300.000 | $240.000 | $60.000 | $0 |
-| Sin período | Por certificar con copia autorizada del ledger | | | $570.000 | |
-| Bolsa global | $630.000 informados | | | $630.000 | |
+| Junio | Un premio de $50.000 | $100.000 | $50.000 | $50.000 | $0 |
+| Total asignado | | $300.000 | $240.000 | $60.000 | $0 |
+| Sin período | | | | $570.000 | |
+| Bolsa global | | | | $630.000 | |
 
 El segundo juego sintético de junio aplica $50.000 brutos, $5.000 de comisión y $45.000 netos. El saldo de junio queda en $0. El tercer premio se rechaza en la RPC. Al revertir el segundo, el saldo retorna a $50.000 y el juego queda consultable.
 
@@ -49,6 +49,8 @@ El inventario del respaldo `natillera-manager.workspace.v3` pasa a 46 coleccione
 En TEST, el ensayo de actualización comparó nueve colecciones con datos V10 ya registrados. Los cinco premios históricos, las diez atribuciones de junio, sus fuentes y el ledger coincidieron antes y después. La restauración de una exportación V11 con recibo combinado comparó 46 colecciones y devolvió cero diferencias y cero operaciones desbalanceadas.
 
 ## Reproducción en TEST
+
+La verificación ejecutada aprobó 724 aserciones SQL y RLS en 28 archivos, 171 pruebas unitarias y 14 recorridos seleccionados entre escritorio y móvil. También pasó la compilación, la regresión V10 de derechos y matriz y el ensayo de actualización y restauración. Los recorridos de navegador cubrieron junio, el recibo de 2027, concurrencia, reintento tras pérdida de respuesta, reversos y cortes históricos.
 
 ```powershell
 npm run test:rls

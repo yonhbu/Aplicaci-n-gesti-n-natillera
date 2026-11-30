@@ -5,7 +5,7 @@ select plan(37);
 insert into auth.users(id, aud, role, email) values
   ('a1100000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'v11-sql-admin@example.test'),
   ('a1100000-0000-4000-8000-000000000002', 'authenticated', 'authenticated', 'v11-sql-outsider@example.test');
-insert into public.workspaces(id, name) values ('a1100000-0000-4000-8000-000000000003', 'Polla V11 TEST');
+insert into public.workspaces(id, name) values ('a1100000-0000-4000-8000-000000000003', 'Polla V11 SQL TEST');
 insert into public.workspace_users values ('a1100000-0000-4000-8000-000000000003', 'a1100000-0000-4000-8000-000000000001', 'admin');
 insert into public.cycles(id, workspace_id, year, name, starts_on, closes_on, status, settlement_rules_version) values
   ('a1100000-0000-4000-8000-000000000004', 'a1100000-0000-4000-8000-000000000003', 2026, 'Histórico sintético', '2026-01-01', '2026-12-31', 'active', 'fin03-2026'),
