@@ -61,7 +61,8 @@ import { exportNatilleraBackup } from '../data/recovery';
 import { listFinancialOperations, listLedgerEntries, reverseFinancialOperation } from '../data/finance';
 import { reversePollaPrize, cancelPollaActivity } from '../data/polla';
 import { canReverseOperation } from '../domain/financialCorrections';
-import { confirmLoanDisbursement, confirmLoanPrepayment, createLoanContract, listLoanPayments, listLoanSchedules, listLoans, quoteLoanPayment, quoteLoanPrepayment, recordLoanPayment, type LoanPrepaymentQuote } from '../data/loans';
+import { confirmLoanDisbursement, confirmLoanPrepayment, createLoanContract, listLoanPayments, listLoanSchedules, listLoans, lookupLoanPaymentAttempt, quoteLegacyFinalInstallment, quoteLoanPayment, quoteLoanPrepayment, recordLoanPayment, type LegacyFinalInstallmentConflict, type LoanPrepaymentQuote } from '../data/loans';
+import { LoanPaymentError, loanPaymentError, reportLoanPaymentFailure } from '../lib/loanPaymentErrors';
 import { createCycleMember, listCycleMembers, updateCycleMember } from '../data/members';
 import { payPollaPrize, confirmLegacyPollaPrizeUnpaid, createPollaActivity, creditPollaPrizeToCapital, listMemberCapitalCredits, listPollaActivities, listPollaContributions, listPollaPrizes, registerPollaContribution, getPollaMonthlyReconciliation, getPollaGameOptions, registerPollaGame, type PollaMonthlyReconciliation, type PollaGameOptions, type PollaGameDraft } from '../data/polla';
 import { listSavingsContributions, registerContribution, previewMonthlyReceipt, registerMonthlyReceipt, type MonthlyReceiptDraft, type MonthlyReceiptInput, type MonthlyReceiptPreview, type ReceiptAllocation } from '../data/savings';
@@ -776,7 +777,7 @@ function TopBar({ email, cycle, onLogout }: { email: string; cycle?: Cycle | nul
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false"><path d="M5 19c0-8 4-13 14-14 0 9-4 14-12 14" /><path d="M5 19c3-5 6-8 10-10" /></svg>
         </span>
         <span className="topbar-brand-text">
-          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 12</span>
+          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 12.1</span>
           {cycle ? <span>Ciclo {formatCycleRange(cycle)}</span> : null}
         </span>
       </div>
@@ -1003,7 +1004,7 @@ function LoginPanel({ onAuthenticated }: { onAuthenticated: () => Promise<void> 
     <main className="login">
       <Panel className="login-panel">
         <p className="eyebrow">Acceso privado</p>
-        <h1>Natillera Manager</h1><p>Versión 12</p>
+        <h1>Natillera Manager</h1><p>Versión 12.1</p>
         <form onSubmit={submit}>
           <Field label="Correo autorizado">
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={pending || sent} />
@@ -2766,6 +2767,8 @@ export function LoansPanel({
   const [paymentKind, setPaymentKind] = useState<'regular' | 'prepayment'>('regular');
   const [prepaymentQuote, setPrepaymentQuote] = useState<LoanPrepaymentQuote | null>(null);
   const [paymentPlanKey, setPaymentPlanKey] = useState('');
+  const [finalInstallment, setFinalInstallment] = useState<{ key: string; quote: LegacyFinalInstallmentConflict | null } | null>(null);
+  const paymentInFlight = useRef(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<LoanFilter>('open');
   const [loanError, setLoanError] = useState('');
@@ -2824,6 +2827,33 @@ export function LoansPanel({
   const unscheduledNote = `${collections.unscheduledLoans} ${collections.unscheduledLoans === 1 ? 'préstamo' : 'préstamos'} sin cronograma`;
   const selectedRow = loanRows.find(({ loan }) => loan.id === selectedLoanId);
   const automaticApplication = selectedRow?.loan.method === 'amortized' && selectedRow.loan.rate_unit === 'EA' && selectedRow.loan.settlement_agreement_code !== 'P013_FIRST_MONTH';
+  const verifyFinalInstallment = selectedRow?.loan.status === 'active' && selectedRow.loan.legacy_id
+    && selectedRow.loan.method === 'amortized' && selectedRow.loan.rate_unit === 'MONTHLY_FIXED'
+    && !selectedRow.loan.settlement_agreement_code;
+  const paymentScope = `loan:payment:${cycle.id}:${selectedLoanId}`;
+  const prepaymentScope = `loan:prepayment:${cycle.id}:${selectedLoanId}`;
+  const pendingPayment = readPendingFinancialOperation(paymentScope);
+  const pendingPrepayment = readPendingFinancialOperation(prepaymentScope);
+  const finalInstallmentKey = `${selectedLoanId}|${paymentDate}`;
+  const finalQuote = finalInstallment?.key === finalInstallmentKey ? finalInstallment.quote : null;
+  const waitingFinalQuote = Boolean(verifyFinalInstallment && !pendingPayment && finalInstallment?.key !== finalInstallmentKey);
+  const pendingRegularKey = pendingPayment?.idempotencyKey;
+  useEffect(() => {
+    if (!verifyFinalInstallment || pendingRegularKey || !paymentDate || (paymentOpen && payMode === 'total')) return;
+    let cancelled = false;
+    void quoteLegacyFinalInstallment(selectedLoanId, paymentDate).then(quote => {
+      if (cancelled) return;
+      setFinalInstallment({ key: finalInstallmentKey, quote });
+      if (paymentOpen && payMode === 'cuota' && quote?.verified && quote.amount && quote.interest) {
+        setPaymentAmount(formatCopInput(new Decimal(quote.amount)));
+        setCapitalAmount(formatCopInput(new Decimal(quote.pending_capital)));
+        setInterestAmount(formatCopInput(new Decimal(quote.interest)));
+      }
+    }).catch(error => {
+      if (!cancelled && paymentOpen) setLoanError(error instanceof LoanPaymentError ? error.message : 'No se pudo cotizar la última cuota. Revisa la conexión.');
+    });
+    return () => { cancelled = true; };
+  }, [paymentOpen, payMode, verifyFinalInstallment, pendingRegularKey, selectedLoanId, paymentDate, finalInstallmentKey]);
   const applicationKey = `${selectedLoanId}|${paymentDate}|${paymentAmount}`;
   useEffect(() => {
     if (!paymentOpen || payMode === 'total' || !automaticApplication) return;
@@ -2866,6 +2896,11 @@ export function LoansPanel({
       return null;
     }
   })();
+  const requiresFinalQuote = Boolean(finalQuote && paymentSummary?.capital.gte(finalQuote.pending_capital));
+  const invalidFinalPayment = Boolean(!pendingPayment && requiresFinalQuote && finalQuote && paymentSummary
+    && (!finalQuote.verified || !finalQuote.amount || !finalQuote.interest
+      || !paymentSummary.total.eq(finalQuote.amount) || !paymentSummary.capital.eq(finalQuote.pending_capital)
+      || !paymentSummary.interest.eq(finalQuote.interest)));
 
   // Atajo de "2 cuotas": solo existe si hay al menos dos cuotas abiertas; suma lo que falta de cada una (scheduleRemaining).
   const openForShortcut = selectedRow ? selectedRow.schedules.filter((schedule) => schedule.status !== 'cancelled' && !isSchedulePaid(schedule)).slice(0, 2) : [];
@@ -2907,9 +2942,15 @@ export function LoansPanel({
     if (mode === 'cuota' && row?.nextSchedule) {
       const next = row.nextSchedule;
       const remaining = scheduleRemaining(next);
-      setCapitalAmount(formatCopInput(remaining.capital));
-      setInterestAmount(formatCopInput(remaining.interest));
-      setPaymentAmount(formatCopInput(remaining.total));
+      if (row.loan.id === selectedLoanId && finalQuote?.verified && finalQuote.amount && finalQuote.interest) {
+        setCapitalAmount(formatCopInput(new Decimal(finalQuote.pending_capital)));
+        setInterestAmount(formatCopInput(new Decimal(finalQuote.interest)));
+        setPaymentAmount(formatCopInput(new Decimal(finalQuote.amount)));
+      } else {
+        setCapitalAmount(formatCopInput(remaining.capital));
+        setInterestAmount(formatCopInput(remaining.interest));
+        setPaymentAmount(formatCopInput(remaining.total));
+      }
       setPaymentKind('regular');
     } else if (mode === 'other') {
       setPaymentAmount('');
@@ -3046,8 +3087,10 @@ export function LoansPanel({
   async function submitPayment(event: React.FormEvent) {
     event.preventDefault();
     if (historicalCut) { setLoanError(historicalMessage); return; }
+    if (readPendingFinancialOperation(prepaymentScope)) return;
     if (receiptTo.location === 'bank' && !receiptTo.bankAccountId) return;
     if (automaticApplication && paymentPlanKey !== applicationKey) return;
+    if (waitingFinalQuote || invalidFinalPayment) return;
     setLoanError('');
     let amounts: { amount: string; capitalAmount: string; interestAmount: string };
     try {
@@ -3068,20 +3111,7 @@ export function LoansPanel({
     const destination = receiptTo.location === 'bank' ? receiptTo.bankAccountId : null;
     const withNote = !originalPayload || Object.hasOwn(originalPayload, 'note');
     const payload = { loanId: selectedLoanId, paymentDate, ...amounts, kind: paymentKind, ...(withDestination ? { bankAccountId: destination } : {}), ...(withNote ? { note: paymentNote.trim() || null } : {}) };
-    await runPendingFinancialAction({
-      scope: `loan:payment:${cycle.id}:${selectedLoanId}`,
-      payload,
-      setPending,
-      onSaved: async () => {
-        await onSaved();
-        setPrepaymentQuote(null);
-        setPaymentOpen(false);
-      },
-      onError: (error) => {
-        setLoanError(userSafeError(error));
-        onError(error);
-      },
-      action: (idempotencyKey) => recordLoanPayment({
+    await processLoanPayment(paymentScope, payload, (idempotencyKey) => recordLoanPayment({
         loanId: selectedLoanId,
         idempotencyKey,
         paymentDate,
@@ -3091,8 +3121,72 @@ export function LoansPanel({
         kind: paymentKind,
         bankAccountId: withDestination ? destination : undefined,
         note: withNote ? payload.note : undefined
-      })
-    });
+    }));
+  }
+
+  async function processLoanPayment(scope: string, payload?: Record<string, unknown>, action?: (key: string) => Promise<unknown>) {
+    if (paymentInFlight.current) return;
+    paymentInFlight.current = true;
+    setPending(true);
+    setLoanError('');
+    let attempt = readPendingFinancialOperation(scope);
+    const recovering = Boolean(attempt);
+    try {
+      if (attempt) {
+        const status = await lookupLoanPaymentAttempt(selectedLoanId, attempt.idempotencyKey);
+        if (status === 'posted' || status === 'reversed') {
+          clearPendingFinancialOperation(scope);
+          setLoanError(status === 'posted' ? 'El cobro ya estaba registrado. Se confirmó el intento original.' : 'El cobro original fue revertido. Revisa los movimientos.');
+          await refreshLoanPayment();
+          return;
+        }
+        if (status === 'conflict' || !payload || !action) {
+          setLoanError(status === 'conflict' ? 'La referencia está asociada a otro cobro. Solicita revisión.' : 'El cobro todavía no figura registrado. Puedes reintentar el cobro original con la misma referencia.');
+          return;
+        }
+      }
+      if (!payload || !action) return;
+      attempt = getOrCreatePendingFinancialOperation(scope, payload, makeIdempotencyKey);
+      try {
+        await action(attempt.idempotencyKey);
+      } catch (error) {
+        const failure = error instanceof LoanPaymentError ? error : loanPaymentError('loan_payment', undefined);
+        if (failure.failure === 'uncertain') {
+          writePendingFinancialOperation({ ...attempt, status: 'uncertain' });
+          setLoanError(reportLoanPaymentFailure(failure, attempt.idempotencyKey));
+        } else {
+          // Keep an earlier uncertain attempt when this retry fails before its
+          // transaction, so it can still be looked up without allocating a new key.
+          if (!recovering) clearPendingFinancialOperation(scope);
+          setLoanError(reportLoanPaymentFailure(failure, attempt.idempotencyKey));
+        }
+        return;
+      }
+      clearPendingFinancialOperation(scope);
+      await refreshLoanPayment();
+    } catch (error) {
+      if (attempt && error instanceof LoanPaymentError) {
+        reportLoanPaymentFailure(error, attempt.idempotencyKey);
+        setLoanError(`No se pudo verificar el estado del cobro. Referencia ${attempt.idempotencyKey}.`);
+      } else {
+        setLoanError(error instanceof Error && /otra carga/.test(error.message)
+          ? 'Conserva los datos del intento original y verifica su estado antes de continuar.'
+          : 'No se pudo preparar el intento de cobro en este navegador.');
+      }
+    } finally {
+      paymentInFlight.current = false;
+      setPending(false);
+    }
+  }
+
+  async function refreshLoanPayment() {
+    try {
+      await onSaved();
+      setPrepaymentQuote(null);
+      setPaymentOpen(false);
+    } catch {
+      setLoanError('El cobro figura registrado. Actualiza la pantalla para consultar el saldo.');
+    }
   }
 
   async function quotePrepayment(loanId = selectedLoanId) {
@@ -3119,6 +3213,7 @@ export function LoansPanel({
 
   async function submitQuotedPrepayment() {
     if (historicalCut) { setLoanError(historicalMessage); return; }
+    if (readPendingFinancialOperation(paymentScope)) return;
     if (!selectedLoanId || !prepaymentQuote || receiptTo.location === 'bank' && !receiptTo.bankAccountId) {
       return;
     }
@@ -3129,21 +3224,8 @@ export function LoansPanel({
     const withDestination = !originalPayload || Object.hasOwn(originalPayload, 'bankAccountId');
     const destination = receiptTo.location === 'bank' ? receiptTo.bankAccountId : null;
     const withNote = !originalPayload || Object.hasOwn(originalPayload, 'note');
-    await runPendingFinancialAction({
-      scope: `loan:prepayment:${cycle.id}:${selectedLoanId}`,
-      payload: { loanId: selectedLoanId, paymentDate, quote: prepaymentQuote, ...(withDestination ? { bankAccountId: destination } : {}), ...(withNote ? { note: paymentNote.trim() || null } : {}) },
-      setPending,
-      onSaved: async () => {
-        await onSaved();
-        setPrepaymentQuote(null);
-        setPaymentOpen(false);
-      },
-      onError: (error) => {
-        setLoanError(userSafeError(error));
-        onError(error);
-      },
-      action: (idempotencyKey) => confirmLoanPrepayment(selectedLoanId, paymentDate, idempotencyKey, prepaymentQuote.quote_hash, withDestination ? destination : undefined, withNote ? paymentNote.trim() || null : undefined)
-    });
+    const payload = { loanId: selectedLoanId, paymentDate, quote: prepaymentQuote, ...(withDestination ? { bankAccountId: destination } : {}), ...(withNote ? { note: paymentNote.trim() || null } : {}) };
+    await processLoanPayment(prepaymentScope, payload, idempotencyKey => confirmLoanPrepayment(selectedLoanId, paymentDate, idempotencyKey, prepaymentQuote.quote_hash, withDestination ? destination : undefined, withNote ? paymentNote.trim() || null : undefined));
   }
 
   const next = selectedRow?.nextSchedule;
@@ -3160,10 +3242,10 @@ export function LoansPanel({
   const payTypeChips = (
     <div className="segmented pay-shortcuts" role="group" aria-label="Tipo de pago">
       {(['cuota', 'other', 'total'] as PayMode[]).map((mode) => (
-        <button key={mode} type="button" aria-pressed={payMode === mode} onClick={() => applyPayMode(mode)} disabled={pending || (mode === 'cuota' && !next)}>{payModeLabels[mode]}</button>
+        <button key={mode} type="button" aria-pressed={payMode === mode} onClick={() => applyPayMode(mode)} disabled={pending || Boolean(pendingPayment || pendingPrepayment) || (mode === 'cuota' && !next)}>{payModeLabels[mode]}</button>
       ))}
       {twoInstallments ? (
-        <button type="button" aria-pressed={payMode === 'other' && paymentAmount === formatCopInput(twoInstallments.total)} onClick={() => applyTwoInstallments()} disabled={pending}>2 cuotas</button>
+        <button type="button" aria-pressed={payMode === 'other' && paymentAmount === formatCopInput(twoInstallments.total)} onClick={() => applyTwoInstallments()} disabled={pending || Boolean(pendingPayment || pendingPrepayment)}>2 cuotas</button>
       ) : null}
     </div>
   );
@@ -3270,17 +3352,18 @@ export function LoansPanel({
               <span className="next-label">{next ? `Próximo pago · cuota ${next.installment_number} · ${formatDayMonth(next.due_date)}` : 'Registrar un pago'}</span>
               {next ? (
                 <div className="next-amount">
-                  <strong>{formatCop(scheduleRemaining(next).total)}</strong>
-                  <span>Capital {formatCop(scheduleRemaining(next).capital)}<br />Interés {formatCop(scheduleRemaining(next).interest)}</span>
+                  <strong>{formatCop(finalQuote?.amount ?? scheduleRemaining(next).total)}</strong>
+                  <span>Capital {formatCop(finalQuote?.verified ? finalQuote.pending_capital : scheduleRemaining(next).capital)}<br />Interés {formatCop(finalQuote?.interest ?? scheduleRemaining(next).interest)}</span>
                 </div>
               ) : null}
               <div className="next-actions">
-                <Button type="button" disabled={pending || historicalCut} aria-describedby={historicalCut ? 'loan-history-payment-help' : undefined} onClick={() => openPayment(next ? 'cuota' : 'other')}>Registrar pago</Button>
-                <button type="button" className="link-button" disabled={pending || historicalCut} aria-describedby={historicalCut ? 'loan-history-payment-help' : undefined} onClick={() => openPayment('total')}>Pagar todo</button>
+                <Button type="button" disabled={pending || historicalCut || Boolean(pendingPrepayment)} aria-describedby={historicalCut ? 'loan-history-payment-help' : undefined} onClick={() => openPayment(next ? 'cuota' : 'other')}>Registrar pago</Button>
+                <button type="button" className="link-button" disabled={pending || historicalCut || Boolean(pendingPayment)} aria-describedby={historicalCut ? 'loan-history-payment-help' : undefined} onClick={() => openPayment('total')}>Pagar todo</button>
               </div>
               {historicalCut ? <p id="loan-history-payment-help" className="field-hint">{historicalMessage}</p> : null}
             </div>
           ) : null}
+          {pendingPayment || pendingPrepayment ? <Button type="button" variant="quiet" disabled={pending} onClick={() => void processLoanPayment(pendingPayment ? paymentScope : prepaymentScope)}>Verificar cobro pendiente</Button> : null}
           {selectedRow.loan.status === 'draft' ? (
             <div className="next-payment">
               <span className="next-label">Falta desembolsar</span>
@@ -3489,6 +3572,7 @@ export function LoansPanel({
               </span>
             </div>
             {loanError ? <InlineNotice tone="danger">{loanError}</InlineNotice> : null}
+            {pendingPayment || pendingPrepayment ? <Button type="button" variant="quiet" disabled={pending} onClick={() => void processLoanPayment(pendingPayment ? paymentScope : prepaymentScope)}>Verificar cobro pendiente</Button> : null}
 
             <section className="pay-info" aria-labelledby="pay-info-title">
               <h3 id="pay-info-title">Información del préstamo</h3>
@@ -3497,7 +3581,7 @@ export function LoansPanel({
                 <div><dt>Cuotas totales</dt><dd>{selectedRow.totalInstallments || selectedRow.loan.term_months}</dd></div>
                 <div><dt>Cuotas pagadas</dt><dd>{selectedRow.paidInstallments}</dd></div>
                 <div><dt>Cuotas pendientes</dt><dd>{openSchedules.length}</dd></div>
-                <div><dt>Próxima cuota pendiente</dt><dd>{next ? formatCop(scheduleRemaining(next).total) : '—'}</dd></div>
+                <div><dt>Próxima cuota pendiente</dt><dd>{next ? formatCop(finalQuote?.amount ?? scheduleRemaining(next).total) : '—'}</dd></div>
                 <div><dt>Saldo de capital</dt><dd>{formatCop(selectedRow.pendingPrincipal)}</dd></div>
               </dl>
               <small>El saldo es de capital: no incluye intereses por causar.</small>
@@ -3524,9 +3608,9 @@ export function LoansPanel({
                     {prepaymentQuote.interest_covered_until ? <small>Intereses cubiertos hasta el {formatShortDate(prepaymentQuote.interest_covered_until)}. El cálculo incluye los días pendientes.</small> : null}
                   </>
                 ) : <span>{pending ? 'Calculando...' : 'Elige la fecha y calcula cuánto debe para cancelar.'}</span>}
-                <label>Fecha del pago<input type="date" value={paymentDate} onChange={(event) => { setPaymentDate(event.target.value); setPrepaymentQuote(null); }} disabled={pending} /></label>
+                <label>Fecha del pago<input type="date" value={paymentDate} onChange={(event) => { setPaymentDate(event.target.value); setPrepaymentQuote(null); }} disabled={pending || Boolean(pendingPrepayment)} /></label>
                 {!prepaymentQuote ? <Button type="button" variant="quiet" onClick={() => void quotePrepayment()} disabled={pending}>Calcular</Button> : null}
-                <Button type="button" className="pay-cta" disabled={pending || !prepaymentQuote || (receiptTo.location === 'bank' && !receiptTo.bankAccountId)} onClick={() => void submitQuotedPrepayment()}>Confirmar pago total</Button>
+                <Button type="button" className="pay-cta" disabled={pending || Boolean(pendingPayment) || !prepaymentQuote || (receiptTo.location === 'bank' && !receiptTo.bankAccountId)} onClick={() => void submitQuotedPrepayment()}>{pendingPrepayment ? 'Reintentar cobro original' : 'Confirmar pago total'}</Button>
               </div>
             ) : (
               <form onSubmit={submitPayment} className="sheet-form pay-form">
@@ -3535,7 +3619,7 @@ export function LoansPanel({
                   <label className="pay-amount">
                     <span className="sr-only">Pago</span>
                     <span className="pay-prefix" aria-hidden="true">$</span>
-                    <CopInput aria-label="Pago" className="input-amount" value={paymentAmount} onChange={(event) => { setPaymentAmount(event.target.value); setPayMode('other'); setPrepaymentQuote(null); }} inputMode="decimal" disabled={pending} placeholder="0" />
+                    <CopInput aria-label="Pago" className="input-amount" value={paymentAmount} onChange={(event) => { setPaymentAmount(event.target.value); setPayMode('other'); setPrepaymentQuote(null); }} inputMode="decimal" disabled={pending || Boolean(pendingPayment)} placeholder="0" />
                   </label>
                   {payTypeChips}
                 </div>
@@ -3543,13 +3627,17 @@ export function LoansPanel({
                   <span className="pay-section-title">Fecha de pago</span>
                   <label>
                     <span className="sr-only">Fecha del pago</span>
-                    <input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} disabled={pending} />
+                    <input type="date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} disabled={pending || Boolean(pendingPayment)} />
                   </label>
                 </div>
                 <div className="form-pair">
-                  <label>Capital<CopInput value={capitalAmount} onChange={(event) => { setCapitalAmount(event.target.value); setPayMode('other'); }} inputMode="decimal" disabled={pending} readOnly={automaticApplication} /></label>
-                  <label>Interés<CopInput value={interestAmount} onChange={(event) => { setInterestAmount(event.target.value); setPayMode('other'); }} inputMode="decimal" disabled={pending} readOnly={automaticApplication} /></label>
+                  <label>Capital<CopInput value={capitalAmount} onChange={(event) => { setCapitalAmount(event.target.value); setPayMode('other'); }} inputMode="decimal" disabled={pending || Boolean(pendingPayment)} readOnly={automaticApplication} /></label>
+                  <label>Interés<CopInput value={interestAmount} onChange={(event) => { setInterestAmount(event.target.value); setPayMode('other'); }} inputMode="decimal" disabled={pending || Boolean(pendingPayment)} readOnly={automaticApplication} /></label>
                 </div>
+                {waitingFinalQuote && !loanError ? <small role="status" className="field-hint">Verificando el saldo de la cuota…</small> : null}
+                {finalQuote?.verified ? <small className="field-hint">Última cuota verificada con el saldo de capital y los pagos ya aplicados.</small> : null}
+                {finalQuote && !finalQuote.verified ? <InlineNotice tone="danger">El capital de la última cuota difiere del saldo registrado. El cierre requiere conciliación.</InlineNotice> : null}
+                {invalidFinalPayment && finalQuote?.verified ? <small className="field-hint">Usa el desglose verificado de la última cuota. Selecciona «Cuota» para cargarlo.</small> : null}
                 {automaticApplication ? <small className="field-hint">Primero intereses exigibles y después capital, desde la cuota más antigua. Un pago parcial mantiene abierta la cuota.</small> : null}
                 {payMode === 'other' && paymentSummary?.capital.gt(0) && paymentSummary.interest.isZero() ? <small className="field-hint">Abono al capital: no cubre una cuota de intereses.</small> : null}
                 <p className={paymentSummary && !paymentSummary.matches ? 'pay-summary is-warning' : 'pay-summary'} aria-live="polite">
@@ -3560,7 +3648,7 @@ export function LoansPanel({
                     : 'Escribe el pago, el capital y el interés.'}
                 </p>
                 <div className="pay-cta-bar">
-                  <Button type="submit" className="pay-cta" disabled={pending || !paymentSummary || !paymentSummary.matches || (receiptTo.location === 'bank' && !receiptTo.bankAccountId) || (automaticApplication && paymentPlanKey !== applicationKey)}>{pending ? 'Guardando...' : 'Registrar Pago'}</Button>
+                  <Button type="submit" className="pay-cta" disabled={pending || Boolean(pendingPrepayment) || waitingFinalQuote || invalidFinalPayment || !paymentSummary || !paymentSummary.matches || (receiptTo.location === 'bank' && !receiptTo.bankAccountId) || (automaticApplication && paymentPlanKey !== applicationKey)}>{pending ? 'Guardando...' : pendingPayment ? 'Reintentar cobro original' : 'Registrar Pago'}</Button>
                 </div>
               </form>
             )}
