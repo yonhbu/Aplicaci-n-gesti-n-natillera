@@ -10,7 +10,7 @@ async function auditPage(page: Page) {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   page.on('response', response => { if (response.status() >= 400) errors.push(response.status() + ' ' + new URL(response.url()).pathname); });
-  await page.route('**/rest/v1/**',route=>{const req=route.request(),path=new URL(req.url()).pathname;if(req.method()!=='GET'&&!/\/rpc\/(preview_[a-z_]+|fin_civil_today)$/.test(path)){errors.push('Mutación no autorizada: '+path);return route.abort()}return route.fallback()});
+  await page.route('**/rest/v1/**',route=>{const req=route.request(),path=new URL(req.url()).pathname;if(req.method()!=='GET'&&!/\/rpc\/(preview_[a-z_]+|fin_civil_today|polla_monthly_reconciliation)$/.test(path)){errors.push('Mutación no autorizada: '+path);return route.abort()}return route.fallback()});
   await page.route('**/*', route => ['http://127.0.0.1:5198', api, 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'].includes(new URL(route.request().url()).origin) ? route.fallback() : route.abort());
 }
 test.beforeEach(async ({page}) => {

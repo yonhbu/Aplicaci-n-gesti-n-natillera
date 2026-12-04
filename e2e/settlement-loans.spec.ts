@@ -32,23 +32,23 @@ async function state(page:Page){return page.evaluate(async f=>{
 async function checkClosed(page:Page){
  const s=await state(page);expect(s.loans.every(l=>l.status==='paid')).toBe(true);expect(s.payments).toHaveLength(0);expect(s.applications).toHaveLength(2);expect(s.sums.loans_receivable).toBe('0.00');expect(s.schedules.filter(x=>x.status==='projected')).toHaveLength(0);return s;
 }
-test('browser confirms two debts, receives 100 and pays exact 32.72 with persistence',async({page},info)=>{
+test('browser confirms EA and P013 debts, covers the shortfall and pays exact 32.72',async({page},info)=>{
  await page.setViewportSize({width:1440,height:1000});await login(page);const initial=await state(page);writeFileSync(folder+'/browser-before.json',JSON.stringify(initial,null,2));
  await page.screenshot({path:info.outputPath('home-before.png'),fullPage:true,animations:'disabled'});
  await page.goto('/#/more/settlements');await page.locator('[data-settlement-member="'+fixture.memberId+'"]').click();let sheet=page.getByRole('dialog');
  await sheet.getByLabel('Fecha de corte',{exact:true}).fill('2026-10-20');await sheet.getByRole('button',{name:'Calcular',exact:true}).click();await expect(sheet.getByRole('button',{name:'Confirmar cuenta final',exact:true})).toBeDisabled();
  await expect(sheet.getByLabel('Préstamos incluidos en la cuenta final')).toContainText('SYN-C005');await expect(sheet.getByLabel('Préstamos incluidos en la cuenta final')).toContainText('SYN-C013');
- await sheet.getByRole('button',{name:'Registrar pago para completar la cuenta final',exact:true}).click();await sheet.getByLabel('Dónde se recibió').selectOption('bank');await sheet.getByLabel('Importe recibido').fill('100');await sheet.getByLabel('Fecha real de la consignación').fill('2026-10-20');await sheet.getByLabel('Referencia de la consignación').fill('Synthetic bank completion 100');await sheet.getByRole('checkbox').check();
+ await sheet.getByRole('button',{name:'Registrar pago para completar la cuenta final',exact:true}).click();await sheet.getByLabel('Dónde se recibió').selectOption('bank');await sheet.getByLabel('Importe recibido').fill('19368,49');await sheet.getByLabel('Fecha real de la consignación').fill('2026-10-20');await sheet.getByLabel('Referencia de la consignación').fill('Synthetic bank completion');await sheet.getByRole('checkbox').check();
  let response=page.waitForResponse(r=>r.url()===api+'/rest/v1/rpc/record_settlement_completion');await sheet.getByRole('button',{name:'Guardar consignación y recalcular',exact:true}).click();expect((await response).status()).toBe(200);
  response=page.waitForResponse(r=>r.url()===api+'/rest/v1/rpc/confirm_member_settlement');await sheet.getByRole('button',{name:'Confirmar cuenta final',exact:true}).click();expect((await response).status()).toBe(200);
- await expect(sheet.getByText('A entregar',{exact:true})).toBeVisible();const confirmed=await checkClosed(page);expect(confirmed.bank).toBe((Number(initial.bank)+100).toFixed(2));expect(confirmed.settlements[0].transfer_amount).toBe(32.72);
+ await expect(sheet.getByText('A entregar',{exact:true})).toBeVisible();const confirmed=await checkClosed(page);expect(confirmed.bank).toBe((Number(initial.bank)+19368.49).toFixed(2));expect(confirmed.settlements[0].transfer_amount).toBe(32.72);
  await page.screenshot({path:info.outputPath('confirmed-before-payment.png'),fullPage:true,animations:'disabled'});
  await sheet.getByLabel('Fecha del pago',{exact:true}).fill('2026-10-20');await sheet.getByLabel('Referencia',{exact:true}).fill('Synthetic actual payout 32.72');
  response=page.waitForResponse(r=>r.url()===api+'/rest/v1/rpc/pay_member_settlement');await sheet.getByRole('button',{name:/^Pagar /}).click();const payment=await response;expect(payment.status()).toBe(200);const originalRequest=payment.request().postDataJSON();
  await expect(page.getByRole('dialog')).toHaveCount(0);await page.reload();await expect(page.locator('[data-settlement-member="'+fixture.memberId+'"]')).toContainText('32,72');
- const paid=await checkClosed(page);expect(paid.bank).toBe((Number(initial.bank)+100-32.72).toFixed(2));expect(paid.sums.settlements_payable).toBe('0.00');expect(paid.settlements[0].status).toBe('paid');expect(paid.paid).toHaveLength(1);
- expect((Number(paid.sums.admin_payable)-Number(initial.sums.admin_payable)).toFixed(2)).toBe('-72500.00');
- expect((Number(paid.sums.member_loan_profit_fund)-Number(initial.sums.member_loan_profit_fund)).toFixed(2)).toBe('-22500.00');
+ const paid=await checkClosed(page);expect(paid.bank).toBe((Number(initial.bank)+19368.49-32.72).toFixed(2));expect(paid.sums.settlements_payable).toBe('0.00');expect(paid.settlements[0].status).toBe('paid');expect(paid.paid).toHaveLength(1);
+ expect((Number(paid.sums.admin_payable)-Number(initial.sums.admin_payable)).toFixed(2)).toBe('-74426.85');
+ expect((Number(paid.sums.member_loan_profit_fund)-Number(initial.sums.member_loan_profit_fund)).toFixed(2)).toBe('-39841.64');
  expect((Number(paid.sums.bank_interest_income)-Number(initial.sums.bank_interest_income)).toFixed(2)).toBe('9438.72');
  expect((Number(paid.sums.savings_liability)-Number(initial.sums.savings_liability)).toFixed(2)).toBe('1135000.00');
  const retry=await page.evaluate(async request=>{const{supabase}=await import('/src/lib/supabase.ts');const r=await supabase.rpc('pay_member_settlement',request);return{error:r.error?.message};},originalRequest);expect(retry.error).toBeUndefined();expect((await state(page)).entries).toBe(paid.entries);

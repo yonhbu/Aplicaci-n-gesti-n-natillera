@@ -1,5 +1,7 @@
 # Estado actual
 
+Cuentas finales V12, `READY_FOR_REVIEW`. Cotización compartida de préstamos y compensación transaccional verificadas en TEST. La conciliación productiva requiere un extracto actualizado de contratos, cronogramas, recibos, reversos y cuentas finales. [Auditoría V12](qa/SETTLEMENT-INTEREST-V12.md).
+
 Polla V11, `READY_FOR_REVIEW`. Presupuesto mensual reconciliado con el ledger, juegos y premios independientes y recibos mensuales de ahorro y Polla para ciclos desde 2027. La revisión de datos reales permanece pendiente. [Informe de impacto y conciliación](qa/POLLA-V11-IMPACTO.md).
 
 Entrega: auditoría funcional y financiera, `READY_FOR_REVIEW`. Solo Juan puede aceptar y pasar a `DONE`.

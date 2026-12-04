@@ -44,7 +44,13 @@ jobs:
         run: |
           node scripts/test-polla-history.mjs
           node scripts/test-polla-history-matrix.mjs
-      - run: npx playwright install --with-deps chrome
+      - name: Comprobar Chrome para Playwright
+        timeout-minutes: 7
+        run: |
+          if ! command -v google-chrome >/dev/null && ! command -v google-chrome-stable >/dev/null; then
+            npx playwright install --with-deps chrome
+          fi
+          node --input-type=module -e "import { chromium } from '@playwright/test'; const browser = await chromium.launch({ channel: 'chrome' }); await browser.close();"
       - name: Regresión de reflow y enfoque antes de la colección completa
         run: npm run test:e2e -- --grep 'responsive styles|reduced motion, text at 200 percent|historical projection uncertainty'
       - run: npm run test:e2e
@@ -58,3 +64,15 @@ jobs:
           path: incoming/ci-database/summary.md
       - if: always()
         run: npm run test:infra:stop
+
+  publication:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [web, database]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/netlify-release.mjs verify

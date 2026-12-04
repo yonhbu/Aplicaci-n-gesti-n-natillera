@@ -16,7 +16,7 @@ set local role authenticated;
 select public.create_bank_account('a2010000-0000-4000-8000-000000000003','Synthetic location bank','','');
 select public.record_bank_opening('a2010000-0000-4000-8000-000000000003',(select id from bank_accounts where display_name='Synthetic location bank'),'location-opening','2026-01-01',1000000,'Synthetic opening');
 select public.record_internal_liquidity_transfer('a2010000-0000-4000-8000-000000000003','location-initial-cash','2026-01-01','bank',(select id from bank_accounts where display_name='Synthetic location bank'),'cash',null,60000,'Synthetic disbursement funds');
-create temp table test_loan as select id from public.create_loan_contract('a2010000-0000-4000-8000-000000000003','location-loan','a2010000-0000-4000-8000-000000000004',null,null,60000,'fixed_interest','MONTHLY_FIXED',0.05,2,'2026-08-01');
+create temp table test_loan as select id from public.create_loan_contract('a2010000-0000-4000-8000-000000000003','location-loan','a2010000-0000-4000-8000-000000000004',null,null,60000,'fixed_interest','MONTHLY_FIXED',0.05,1,'2026-08-01');
 select public.confirm_loan_disbursement((select id from test_loan),'location-disbursement','2026-08-01');
 select public.record_loan_payment((select id from test_loan),'location-payment-one','2026-10-10',11500,10000,1500,'regular');
 select public.reverse_financial_operation((select operation_id from loan_payments where idempotency_key='location-payment-one'),'location-payment-undo','2026-10-16','Synthetic mistaken duplicate');

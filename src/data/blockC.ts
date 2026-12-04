@@ -14,13 +14,30 @@ import { fetchAllPages } from './pagination';
 
 export type LiquidityLocation = 'bank' | 'cash';
 
+interface SettlementLoanQuote {
+  rule_version: string;
+  interest_due_at_cut: number;
+  special_agreement_interest: number;
+  interest_satisfied: number;
+  scheduled_interest_pending: number;
+  total_due: number;
+  interest_covered_until: string | null;
+  evidence: {
+    first_quota: { due_date: string; interest: number } | null;
+    ea_accrual: number | null;
+    legacy_interest: number;
+    cash_interest: number;
+    compensated_interest: number;
+  };
+}
+
 export interface SettlementPreview {
   completion_received?: number;
   completion_items?: { operation_id: string; amount: number; effective_date: string; reference: string }[];
   cycle_member_id?: string;
   cut_date?: string;
   fee_policy?: string;
-  debt_items?: { loan_id: string; principal_amount: number; interest_amount: number }[];
+  debt_items?: { loan_id: string; principal_amount: number; interest_amount: number; quote?: SettlementLoanQuote }[];
   prize_items?: { prize_id: string; net_amount: number; awarded_at: string }[];
   credit_items?: { credit_id: string; source_type: string; amount: number; effective_date: string }[];
   preview_hash: string;
@@ -33,6 +50,8 @@ export interface SettlementPreview {
   bank_yield_fund?: number;
   yield_policy?: string;
   principal_debt: number;
+  loan_interest_due?: number;
+  loan_quote_blockers?: string[];
   p013_first_month_interest: number;
   debts: number;
   annual_admin_fee: number;

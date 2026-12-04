@@ -14,11 +14,11 @@ export function collectedLoanInterest(operations:FinancialOperation[],entries:Le
   let amount=new Decimal(0);
   if(['loan_payment','loan_prepayment'].includes(row.kind))amount=row.interestCollected;
   else if(row.kind==='legacy_loan_interest_correction')amount=sum(row.postings.filter(e=>['admin_payable','member_loan_profit_fund'].includes(e.account)).map(e=>e.amount)).negated();
-  // Only the interest-specific fund posting identifies compensated P013; annual fees are separate.
+  // The settlement snapshot isolates compensated interest from annual fees.
   else if(row.kind==='member_settlement_confirmed'){
    const original=operations.find(o=>o.id===(row.operation.reverses_operation_id??row.operation.id));
    const settlement=settlements.find(s=>s.id===original?.reference_id||s.operation_id===original?.id);
-   const interest=settlement?.snapshot?.p013_first_month_interest;
+   const interest=settlement?.snapshot?.loan_interest_due??settlement?.snapshot?.p013_first_month_interest;
    if(interest!=null)amount=new Decimal(String(interest)).mul(row.operation.reverses_operation_id?-1:1);
 
   }

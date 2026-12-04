@@ -2,6 +2,14 @@
   command = "npm run build"
   publish = "dist"
 
+[context.production]
+  command = "node scripts/netlify-release.mjs wait-for-schema && npm run build && node scripts/netlify-release.mjs record"
+
+[[headers]]
+  for = "/release.json"
+  [headers.values]
+    Cache-Control = "no-store"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
