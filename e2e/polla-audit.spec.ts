@@ -6,7 +6,7 @@ import Decimal from 'decimal.js';
 
 test('derechos colectivos: respuesta perdida y confirmación UI no crean dinero; ganador verificado recibe un premio',async({page},info)=>{
  await login(page);await activity(page,'colectiva','Marzo');const before=snapshot();
- await expect(page.getByText('Versión 11',{exact:true})).toBeVisible();
+ await expect(page.getByText('Versión 12',{exact:true})).toBeVisible();
  const keys:string[]=[];await page.route('**/rest/v1/rpc/confirm_polla_historical_rights',async route=>{keys.push(route.request().postDataJSON().p_key);const response=await route.fetch();if(keys.length===1){await response.body();await route.abort('failed');}else await route.fulfill({response});});
  await page.getByText('Conciliar derechos históricos sin registrar dinero',{exact:true}).click();
  for(let i=0;i<10;i++){

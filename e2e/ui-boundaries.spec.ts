@@ -24,7 +24,7 @@ async function records(page:Page,table:string,field:string,value:string){
 async function loans(page:Page){await page.getByRole('navigation',{name:'Secciones principales'}).getByRole('button',{name:'Préstamos',exact:true}).click();}
 test('debts identify each contract, principal and agreed interest',async({page})=>{
   await login(page);await settlements(page);await calculate(page);const d=page.getByRole('dialog');
-  await expect(d.getByText('QA-P013',{exact:false})).toBeVisible();await expect(d.getByText('QA-P005',{exact:false})).toBeVisible();await expect(d).toContainText('Interés acordado');
+  await expect(d.getByText('QA-P013',{exact:false})).toBeVisible();await expect(d.getByText('QA-P005',{exact:false})).toBeVisible();await expect(d).toContainText('Interés por acuerdo P013');
   await expect(d.getByText('Cuota de administración',{exact:true})).toBeVisible();await expect(d.getByText('Multa por retiro',{exact:true})).toBeVisible();
 });
 test('negative net is explained and cannot be confirmed',async({page})=>{

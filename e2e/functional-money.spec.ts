@@ -123,7 +123,7 @@ test('COP real: teclado, portapapeles, cursor, selección, borrado, centavos y R
 // Source-level coverage inventory, explicitly separate from browser interaction coverage above.
 // Each field must retain the same reusable component; rates and nonmonetary inputs are excluded.
 const integrations = {
-  'App.tsx': ['monthlyQuota', 'amountText', 'principal', 'paymentAmount', 'capitalAmount', 'interestAmount', 'pollaAmount', 'prizeGross', 'amount', 'interestWithholding', 'interestFee', 'externalBalance', 'openingBalance', 'amount', 'otherDiscounts', 'annualFee', 'penalty', 'costs', 'reserve', 'committedYield'],
+  'App.tsx': ['monthlyQuota', 'amountText', 'amount', 'principal', 'paymentAmount', 'capitalAmount', 'interestAmount', 'pollaAmount', 'prizeGross', 'amount', 'interestWithholding', 'interestFee', 'externalBalance', 'openingBalance', 'amount', 'otherDiscounts', 'annualFee', 'penalty', 'costs', 'reserve', 'committedYield'],
   'CompletionReceipt.tsx': ['amount'], 'StatementCheck.tsx': ['amount'], 'PersonalFunds.tsx': ['amount']
 };
 for (const [file, fields] of Object.entries(integrations)) {

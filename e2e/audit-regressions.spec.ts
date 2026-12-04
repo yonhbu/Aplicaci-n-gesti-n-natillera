@@ -40,6 +40,14 @@ async function goPolla(page: Page) {
   await page.getByRole('navigation', { name: 'Secciones de mas opciones' }).getByRole('button', { name: 'Polla', exact: true }).click();
 }
 
+async function openOctoberContribution(page: Page) {
+  await goPolla(page);
+  await page.getByRole('button', { name: 'Octubre', exact: true }).click();
+  await page.getByText('Recaudo y conciliación administrativa', { exact: true }).click();
+  await page.getByRole('group', { name: 'Polla del mes' }).getByRole('button', { name: 'QA Guard Regression', exact: true }).click();
+  await page.getByRole('button', { name: 'Registrar aporte', exact: true }).click();
+}
+
 test('QA-002: previews work through the authenticated TEST API', async ({ page }) => {
   await login(page);
   const result = await page.evaluate(async (id) => {
@@ -80,10 +88,7 @@ test('QA-001: a fixed-yield member cannot register a new polla contribution', as
   expect(result.error).toBe('Este socio solo ahorra al 12 % EA y no participa en polla.');
   expect(result.count).toBe(0);
   await page.reload();
-  await goPolla(page);
-  await page.getByRole('button', { name: 'Octubre', exact: true }).click();
-  await page.getByRole('button', { name: 'QA Guard Regression', exact: true }).click();
-  await page.getByRole('button', { name: 'Registrar aporte', exact: true }).click();
+  await openOctoberContribution(page);
   await expect(page.getByRole('dialog').getByRole('option', { name: 'QA Bruno D', exact: true })).toHaveCount(0);
 });
 
@@ -98,9 +103,7 @@ test('QA-005: settlement administration is not labeled as a bank commission', as
 test('QA-006: a persistent validation error does not block More navigation', async ({ page }) => {
   await login(page);
   const nav = page.getByRole('navigation', { name: 'Secciones principales' });
-  await goPolla(page);
-  await page.getByRole('button', { name: 'QA Guard Regression', exact: true }).click();
-  await page.getByRole('button', { name: 'Registrar aporte', exact: true }).click();
+  await openOctoberContribution(page);
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Participante').selectOption({ label: 'QA Ana D Editada' });
   await dialog.getByLabel('Aporte polla').fill('20.000');

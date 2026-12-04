@@ -776,7 +776,7 @@ function TopBar({ email, cycle, onLogout }: { email: string; cycle?: Cycle | nul
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false"><path d="M5 19c0-8 4-13 14-14 0 9-4 14-12 14" /><path d="M5 19c3-5 6-8 10-10" /></svg>
         </span>
         <span className="topbar-brand-text">
-          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 11</span>
+          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 12</span>
           {cycle ? <span>Ciclo {formatCycleRange(cycle)}</span> : null}
         </span>
       </div>
@@ -1003,7 +1003,7 @@ function LoginPanel({ onAuthenticated }: { onAuthenticated: () => Promise<void> 
     <main className="login">
       <Panel className="login-panel">
         <p className="eyebrow">Acceso privado</p>
-        <h1>Natillera Manager</h1><p>Versión 11</p>
+        <h1>Natillera Manager</h1><p>Versión 12</p>
         <form onSubmit={submit}>
           <Field label="Correo autorizado">
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={pending || sent} />
@@ -4841,7 +4841,7 @@ function SettlementPanel({
   }
 
   async function confirm() {
-    if (!preview || pending || dateError || moneyError || new Decimal(preview.net).isNegative() || cutDate > serverToday || preview.cut_date !== cutDate || preview.cycle_member_id !== selectedId) return;
+    if (!preview || pending || dateError || moneyError || preview.loan_quote_blockers?.length || new Decimal(preview.net).isNegative() || cutDate > serverToday || preview.cut_date !== cutDate || preview.cycle_member_id !== selectedId) return;
     let payload: ReturnType<typeof inputs> & { previewHash: string };
     try {
       payload = { ...inputs(), previewHash: preview.preview_hash };
@@ -4884,6 +4884,7 @@ function SettlementPanel({
   }
 
   const negativeNet = preview ? new Decimal(preview.net).isNegative() : false;
+  const loanBlockers = preview?.loan_quote_blockers ?? [];
   const futureCut = cutDate > serverToday;
   const paymentInvalid = !paidDate || paidDate > serverToday || !!selected?.settlement && paidDate < selected.settlement.cut_date || !reference.trim() || payFrom.location === 'bank' && !payFrom.bankAccountId;
 
@@ -4968,11 +4969,12 @@ function SettlementPanel({
 
             {preview && step <= 1 ? (
               <>
-                <div className="total-row"><span>Neto a entregar</span><strong>{formatCop(preview.net, 2)}</strong></div>
-                {negativeNet ? <><InlineNotice tone="danger">Esta cuenta final no puede confirmarse mientras tenga un faltante.</InlineNotice><CompletionReceipt key={selectedId + ':' + cutDate + ':' + preview.preview_hash} preview={preview} inputs={inputs()} accounts={bankAccounts} today={serverToday} onBusy={setCompletionPending} onSaved={async () => { await onSaved(); await calculate(); }} /></> : <p className="muted">{new Decimal(preview.completion_received ?? 0).gt(0) ? 'Saldo a favor del socio' : 'Transferencia redondeada'}: {formatCop(preview.transfer_amount, 2)}</p>}
+                <div className="total-row"><span>{loanBlockers.length ? 'Neto provisional' : 'Neto a entregar'}</span><strong>{formatCop(preview.net, 2)}</strong></div>
+                {loanBlockers.length > 0 ? <InlineNotice tone="danger"><ul>{loanBlockers.map(reason => <li key={reason}>{reason}</li>)}</ul></InlineNotice>
+                  : negativeNet ? <><InlineNotice tone="danger">Esta cuenta final no puede confirmarse mientras tenga un faltante.</InlineNotice><CompletionReceipt key={selectedId + ':' + cutDate + ':' + preview.preview_hash} preview={preview} inputs={inputs()} accounts={bankAccounts} today={serverToday} onBusy={setCompletionPending} onSaved={async () => { await onSaved(); await calculate(); }} /></> : <p className="muted">{new Decimal(preview.completion_received ?? 0).gt(0) ? 'Saldo a favor del socio' : 'Transferencia redondeada'}: {formatCop(preview.transfer_amount, 2)}</p>}
                 {futureCut ? <InlineNotice tone="warning">Simulación de una fecha futura. Solo puedes confirmar un corte hasta hoy.</InlineNotice> : null}
                 {preview.loan_profit_frozen ? <InlineNotice tone="neutral">Ganancia de préstamos de los socios hasta este corte: {formatCop(preview.loan_profit_frozen)}. Queda congelada y se paga en el reparto del cierre.</InlineNotice> : null}
-                <Button type="button" onClick={() => void confirm()} disabled={pending || negativeNet || futureCut || !!dateError || !!moneyError}>{operationPending ? 'Guardando...' : 'Confirmar cuenta final'}</Button>
+                <Button type="button" onClick={() => void confirm()} disabled={pending || negativeNet || futureCut || loanBlockers.length > 0 || !!dateError || !!moneyError}>{operationPending ? 'Guardando...' : 'Confirmar cuenta final'}</Button>
               </>
             ) : null}
 

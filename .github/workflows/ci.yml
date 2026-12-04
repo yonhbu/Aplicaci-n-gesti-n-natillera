@@ -58,3 +58,15 @@ jobs:
           path: incoming/ci-database/summary.md
       - if: always()
         run: npm run test:infra:stop
+
+  publication:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [web, database]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/netlify-release.mjs verify

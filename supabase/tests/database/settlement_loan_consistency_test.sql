@@ -61,7 +61,7 @@ select is((select count(*)from public.polla_prizes pp join public.polla_activiti
 select is((public.quote_loan_prepayment((select id from p013),'2026-10-20')->>'interest_due')::numeric,25000::numeric,'P013 agreed first month stays intact');
 select ok((select(q->>'net')::numeric<0 from original_quote),'two loans and approved discounts produce an actual shortfall');
 select throws_ok($$select public.confirm_member_settlement('a5000000-0000-4000-8000-000000000005','synthetic-edna-too-early','2026-10-20',0,0,0,(select q->>'preview_hash'from original_quote))$$,null,null,'negative confirmation remains blocked');
-select public.record_settlement_completion('a5000000-0000-4000-8000-000000000005','synthetic-edna-completion','2026-10-20',100,(select id from public.bank_accounts where display_name='Synthetic completion bank'),'Synthetic actual cash received','2026-10-20',0,0,0,(select q->>'preview_hash'from original_quote));
+select public.record_settlement_completion('a5000000-0000-4000-8000-000000000005','synthetic-edna-completion','2026-10-20',19368.49,(select id from public.bank_accounts where display_name='Synthetic completion bank'),'Synthetic actual cash received','2026-10-20',0,0,0,(select q->>'preview_hash'from original_quote));
 create temp table covered_quote as select public.preview_member_settlement('a5000000-0000-4000-8000-000000000005','2026-10-20',0,0,0)q;
 select is((select(q->>'net')::numeric from covered_quote),32.72::numeric,'overpayment retains the exact cents for the member');
 select lives_ok($$select public.confirm_member_settlement('a5000000-0000-4000-8000-000000000005','synthetic-edna-final','2026-10-20',0,0,0,(select q->>'preview_hash'from covered_quote))$$,'covered Edna analogue confirms');
@@ -72,7 +72,8 @@ select is((select count(*)from public.loan_payments where loan_id in(select id f
 select is((select sum(amount)from public.ledger_entries where cycle_id='a5000000-0000-4000-8000-000000000003'and account='settlement_completion_liability'),0::numeric,'completion obligation consumed once');
 select is((select count(*)from(select operation_id from public.ledger_entries where cycle_id='a5000000-0000-4000-8000-000000000003'group by operation_id having sum(amount)<>0)t),0::bigint,'entire analogue ledger balances');
 
-select is((select(q->>'net')::numeric from original_quote),-67.28::numeric,'precise negative shortfall before verified receipt');
+select is((select(q->>'loan_interest_due')::numeric from original_quote),44268.49::numeric,'EA accrual of 19268.49 and P013 of 25000 both enter the debt');
+select is((select(q->>'net')::numeric from original_quote),-19335.77::numeric,'precise negative shortfall before verified receipt');
 select is(public.loan_remaining_principal_at((select id from p005),'2026-10-19'),549506::numeric,'historical cut retains capital before settlement');
 select is(public.loan_remaining_principal_at((select id from p005),'2026-10-20'),0::numeric,'consolidated loan individual principal is zero');
 select is(public.loan_remaining_principal_at((select id from p013),'2026-10-20'),0::numeric,'P013 individual principal is zero');
