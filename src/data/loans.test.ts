@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock('../lib/supabase', () => ({ supabase: { rpc } }));
-import { confirmLoanPrepayment, recordLoanPayment } from './loans';
+import { confirmLoanPrepayment, lookupLoanPaymentAttempt, quoteLegacyFinalInstallment, recordLoanPayment } from './loans';
 beforeEach(() => { rpc.mockReset().mockResolvedValue({ data: { id: 'synthetic-payment' }, error: null }); });
 const receipt = { loanId: 'loan', idempotencyKey: 'same-key', paymentDate: '2026-10-26', amount: '200000.00', capitalAmount: '200000.00', interestAmount: '0.00', kind: 'regular' as const };
 it('usa RPC atómica con nota y destino sin alterar importes', async () => {
@@ -20,8 +20,29 @@ it('pago total usa hash y nota sin enviar importes de pantalla', async () => {
   expect(rpc).toHaveBeenCalledWith('confirm_noted_loan_prepayment', { p_loan_id: 'loan', p_payment_date: '2026-10-26', p_idempotency_key: 'same-key', p_quote_hash: 'quote-hash', p_bank_account_id: null, p_note: 'Cancelación' });
 });
 it('propaga rechazos SQL sin simular confirmación', async () => {
-  rpc.mockResolvedValue({ data: null, error: { message: 'No tiene permiso sobre este prestamo.' } });
-  await expect(recordLoanPayment({ ...receipt, note: null })).rejects.toThrow('No tiene permiso');
+  rpc.mockResolvedValue({ data: null, status: 403, error: { code: '42501', message: 'No tiene permiso sobre este prestamo.' } });
+  await expect(recordLoanPayment({ ...receipt, note: null })).rejects.toMatchObject({
+    code: '42501', operation: 'record_noted_loan_payment', failure: 'permission'
+  });
+});
+it('preserva los decimales exactos de la cotización de la última cuota', async () => {
+  const quote = { verified: true, amount: '160000.00', pending_capital: '153897.00', interest: '6103.00' };
+  rpc.mockResolvedValue({ data: quote, error: null });
+  await expect(quoteLegacyFinalInstallment('loan', '2026-12-15')).resolves.toEqual(quote);
+  expect(rpc).toHaveBeenCalledWith('quote_legacy_final_loan_installment', { p_loan_id: 'loan', p_payment_date: '2026-12-15' });
+});
+it('separa la pérdida de respuesta de un rechazo confirmado y consulta la referencia original', async () => {
+  rpc.mockResolvedValueOnce({ data: null, status: 0, error: { code: '', message: 'Failed to fetch' } });
+  await expect(recordLoanPayment(receipt)).rejects.toMatchObject({ code: 'NO_RESPONSE', failure: 'uncertain' });
+  rpc.mockResolvedValueOnce({ data: 'posted', error: null });
+  await expect(lookupLoanPaymentAttempt('loan', 'same-key')).resolves.toBe('posted');
+  expect(rpc).toHaveBeenLastCalledWith('loan_payment_attempt_status', { p_loan_id: 'loan', p_idempotency_key: 'same-key' });
+  rpc.mockResolvedValueOnce({ data: null, status: 400, error: { code: 'P1202', message: 'Split validation failed' } });
+  await expect(recordLoanPayment(receipt)).rejects.toMatchObject({ code: 'P1202', failure: 'validation' });
+});
+it('preserva la causa de concurrencia y su código SQL', async () => {
+  rpc.mockResolvedValueOnce({ data: null, status: 500, error: { code: '40001', message: 'Serialization failure' } });
+  await expect(recordLoanPayment(receipt)).rejects.toMatchObject({ code: '40001', failure: 'concurrency' });
 });
 it.each(['payment', 'prepayment'])('explica la migración pendiente en %s sin fallback ni pérdida de nota', async kind => {
   rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Function not found in schema cache' } });

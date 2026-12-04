@@ -171,7 +171,8 @@ test('P011: reverso restaura 500.000; respuesta perdida y reintento no duplican;
   expect(reversed.schedules.find((s: any) => s.installment_number === 4).principal_paid).toBe(0);
   await expect(panel.locator(`[data-loan-payment-row="${capital.id}"]`)).toContainText('Revertido');
   await expect(panel.locator(`[data-loan-payment-row="${capital.id}"]`)).toContainText('Abono extraordinario al capital');
-  // The server commits, then the transport loses its response. Retrying must reuse the persisted key.
+  // The server commits, then the transport loses its response. The original
+  // reference must confirm that receipt before sending any financial write.
   const endpoint = api + '/rest/v1/rpc/record_noted_loan_payment';
   await page.route(endpoint, async route => { const result = await route.fetch(); expect(result.status()).toBe(200); await route.abort('failed'); }, { times: 1 });
   await panel.getByRole('button', { name: 'Registrar pago', exact: true }).click();
@@ -191,7 +192,9 @@ test('P011: reverso restaura 500.000; respuesta perdida y reintento no duplican;
   await panel.getByRole('button', { name: 'Registrar pago', exact: true }).click();
   sheet = page.getByRole('dialog');
   await expect(sheet.getByLabel('Nota del pago', { exact: true })).toHaveValue('Reintento sintético');
-  await sheet.getByRole('button', { name: 'Registrar Pago', exact: true }).click();
+  const lookup = page.waitForResponse(r => r.url() === api + '/rest/v1/rpc/loan_payment_attempt_status');
+  await sheet.getByRole('button', { name: 'Reintentar cobro original', exact: true }).click();
+  expect(await (await lookup).json()).toBe('posted');
   await expect(sheet).toHaveCount(0);
   const retried = await state(page);
   expect(retried.payments.length).toBe(committed.payments.length);

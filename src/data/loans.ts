@@ -1,13 +1,35 @@
 import { supabase } from '../lib/supabase';
 import type { LoanContract, LoanPayment, LoanPaymentApplication, LoanSchedule, LoanSettlementEffect } from '../lib/types';
 import { fetchAllPages } from './pagination';
-import { PAYMENT_NOTES_SCHEMA_REQUIRED } from '../lib/userMessages';
+import { loanPaymentError } from '../lib/loanPaymentErrors';
 
-function loanPaymentRpcError(error: { code?: string; message: string }, usesNotes: boolean) {
-  if (usesNotes && error.code === 'PGRST202') {
-    return new Error(PAYMENT_NOTES_SCHEMA_REQUIRED);
-  }
-  return new Error(error.message);
+export interface LegacyFinalInstallmentConflict {
+  verified: boolean;
+  due_date: string;
+  pending_capital: string;
+  scheduled_capital: string;
+  scheduled_interest: string;
+  difference: string;
+  scheduled_total: string;
+  amount: string | null;
+  interest: string | null;
+}
+
+export async function quoteLegacyFinalInstallment(loanId: string, date: string): Promise<LegacyFinalInstallmentConflict | null> {
+  const { data, error, status } = await supabase.rpc('quote_legacy_final_loan_installment', {
+    p_loan_id: loanId, p_payment_date: date
+  });
+  if (error) throw loanPaymentError('quote_legacy_final_loan_installment', error, status);
+  return data;
+}
+
+export async function lookupLoanPaymentAttempt(loanId: string, key: string): Promise<'absent' | 'posted' | 'reversed' | 'conflict'> {
+  const { data, error, status } = await supabase.rpc('loan_payment_attempt_status', {
+    p_loan_id: loanId, p_idempotency_key: key
+  });
+  if (error) throw loanPaymentError('loan_payment_attempt_status', error, status);
+  if (!['absent', 'posted', 'reversed', 'conflict'].includes(data)) throw loanPaymentError('loan_payment_attempt_status', undefined);
+  return data;
 }
 
 export async function listLoans(cycleId: string): Promise<LoanContract[]> {
@@ -125,7 +147,8 @@ export async function recordLoanPayment(input: {
   bankAccountId?: string | null;
   note?: string | null;
 }) {
-  const { data, error } = await supabase.rpc(input.note !== undefined ? 'record_noted_loan_payment' : input.bankAccountId === undefined ? 'record_loan_payment' : 'record_located_loan_payment', {
+  const operation = input.note !== undefined ? 'record_noted_loan_payment' : input.bankAccountId === undefined ? 'record_loan_payment' : 'record_located_loan_payment';
+  const { data, error, status } = await supabase.rpc(operation, {
     p_loan_id: input.loanId,
     p_idempotency_key: input.idempotencyKey,
     p_payment_date: input.paymentDate,
@@ -136,7 +159,8 @@ export async function recordLoanPayment(input: {
     ...(input.bankAccountId === undefined && input.note === undefined ? {} : { p_bank_account_id: input.bankAccountId ?? null, p_quote_hash: null }),
     ...(input.note === undefined ? {} : { p_note: input.note })
   });
-  if (error) throw loanPaymentRpcError(error, input.note !== undefined);
+  if (error) throw loanPaymentError(operation, error, status, input.note !== undefined);
+  if (!data?.id) throw loanPaymentError(operation, undefined);
   return data as LoanPayment;
 }
 
@@ -167,13 +191,15 @@ export async function quoteLoanPrepayment(loanId: string, quoteDate: string): Pr
 }
 
 export async function confirmLoanPrepayment(loanId: string, date: string, idempotencyKey: string, quoteHash: string, bankAccountId?: string | null, note?: string | null) {
-  const { data, error } = await supabase.rpc(note !== undefined ? 'confirm_noted_loan_prepayment' : bankAccountId === undefined ? 'confirm_loan_prepayment' : 'record_located_loan_payment', {
+  const operation = note !== undefined ? 'confirm_noted_loan_prepayment' : bankAccountId === undefined ? 'confirm_loan_prepayment' : 'record_located_loan_payment';
+  const { data, error, status } = await supabase.rpc(operation, {
     p_loan_id: loanId,
     p_idempotency_key: idempotencyKey,
     p_payment_date: date,
     p_quote_hash: quoteHash,
     ...(note !== undefined ? { p_bank_account_id: bankAccountId ?? null, p_note: note } : bankAccountId === undefined ? {} : { p_bank_account_id: bankAccountId, p_amount: null, p_capital_amount: null, p_interest_amount: null, p_kind: 'prepayment' })
   });
-  if (error) throw loanPaymentRpcError(error, note !== undefined);
+  if (error) throw loanPaymentError(operation, error, status, note !== undefined);
+  if (!data?.id) throw loanPaymentError(operation, undefined);
   return data as LoanPayment;
 }
