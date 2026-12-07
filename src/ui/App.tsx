@@ -1,4 +1,5 @@
 import { CopInput } from './CopInput';
+import { version as appVersion } from '../../app-version.json';
 import { PollaHistoricalRights } from './PollaHistoricalRights';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -854,7 +855,7 @@ function TopBar({ email, cycle, onLogout }: { email: string; cycle?: Cycle | nul
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false"><path d="M5 19c0-8 4-13 14-14 0 9-4 14-12 14" /><path d="M5 19c3-5 6-8 10-10" /></svg>
         </span>
         <span className="topbar-brand-text">
-          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 12.2</span>
+          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión {appVersion}</span>
           {cycle ? <span>Ciclo {formatCycleRange(cycle)}</span> : null}
         </span>
       </div>
@@ -1081,7 +1082,7 @@ function LoginPanel({ onAuthenticated }: { onAuthenticated: () => Promise<void> 
     <main className="login">
       <Panel className="login-panel">
         <p className="eyebrow">Acceso privado</p>
-        <h1>Natillera Manager</h1><p>Versión 12.2</p>
+        <h1>Natillera Manager</h1><p>Versión {appVersion}</p>
         <form onSubmit={submit}>
           <Field label="Correo autorizado">
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={pending || sent} />

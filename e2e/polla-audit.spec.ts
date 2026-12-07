@@ -3,10 +3,13 @@ import seed from '../scripts/seed-polla-audit.mjs';
 import {auditSql} from '../scripts/lib/audit-test-runtime.mjs';
 import {startAuditTrace,finishAuditTrace,expectAuditHttpFailure} from './audit-safe-trace';
 import Decimal from 'decimal.js';
+import { readFileSync } from 'node:fs';
+
+const { version: appVersion } = JSON.parse(readFileSync('app-version.json', 'utf8'));
 
 test('derechos colectivos: respuesta perdida y confirmación UI no crean dinero; ganador verificado recibe un premio',async({page},info)=>{
  await login(page);await activity(page,'colectiva','Marzo');const before=snapshot();
- await expect(page.getByText('Versión 12.2',{exact:true})).toBeVisible();
+ await expect(page.getByText(`Versión ${appVersion}`,{exact:true})).toBeVisible();
  const keys:string[]=[];await page.route('**/rest/v1/rpc/confirm_polla_historical_rights',async route=>{keys.push(route.request().postDataJSON().p_key);const response=await route.fetch();if(keys.length===1){await response.body();await route.abort('failed');}else await route.fulfill({response});});
  await page.getByText('Conciliar derechos históricos sin registrar dinero',{exact:true}).click();
  for(let i=0;i<10;i++){
@@ -36,7 +39,9 @@ test.afterEach(async({page},info)=>{
  await finishAuditTrace(page,info);
 });
 async function login(page:Page,email=f.email){
- await page.goto('/');await page.getByLabel('Correo autorizado').fill(email);
+ await page.goto('/');
+ await expect(page.getByText(`Versión ${appVersion}`,{exact:true})).toBeVisible();
+ await page.getByLabel('Correo autorizado').fill(email);
  await page.getByRole('button',{name:'Enviar codigo',exact:true}).click();await page.getByLabel('Codigo recibido').waitFor();
  const inbox=await(await page.request.get('http://127.0.0.1:55424/api/v1/messages')).json();
  const mail=inbox.messages.find((m:any)=>m.To?.some((to:any)=>to.Address===email));expect(mail).toBeTruthy();

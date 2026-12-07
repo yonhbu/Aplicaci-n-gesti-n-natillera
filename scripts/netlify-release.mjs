@@ -4,6 +4,7 @@ import { resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const schemaRequired = '20261207000100';
+const { version: appVersion } = JSON.parse(readFileSync(new URL('../app-version.json', import.meta.url), 'utf8'));
 const site = 'https://animated-khapse-b89d4a.netlify.app';
 const backend = 'https://cuqkyiydquullblevmhs.supabase.co';
 const action = process.argv[2];
@@ -56,8 +57,10 @@ if (action === 'guard-preview') {
     const file = resolve(dist, '.' + asset);
     if (!file.startsWith(dist + sep)) throw Error('El bundle queda fuera del directorio de publicación.');
     const bytes = readFileSync(file);
-    if (!bytes.includes(backend)) throw Error('El bundle no apunta al Supabase verificado.');
-    writeFileSync('dist/release.json', JSON.stringify({ commit, schema, asset, sha256: digest(bytes) }) + '\n');
+    if (!bytes.includes(backend) || !bytes.includes(appVersion)) {
+      throw Error('El bundle no contiene el proyecto Supabase y la versión esperados.');
+    }
+    writeFileSync('dist/release.json', JSON.stringify({ version: appVersion, commit, schema, asset, sha256: digest(bytes) }) + '\n');
   }
   console.log(`Supabase compatible con ${schemaRequired}. Esquema ${schema} y commit ${commit}.`);
 } else if (action === 'verify') {
@@ -66,6 +69,7 @@ if (action === 'guard-preview') {
     if (!response.ok) return null;
     const value = await response.json();
     if (value?.commit !== commit) return null;
+    if (value.version !== appVersion) throw Error('La versión publicada no coincide con la versión de la app.');
     if (typeof value.schema !== 'string' || !/^\d{14}$/.test(value.schema) || value.schema < schemaRequired) {
       throw Error('La publicación declara un esquema incompatible.');
     }
@@ -77,10 +81,10 @@ if (action === 'guard-preview') {
   }
   const response = await fetch(publicationUrl(release.asset), { ...options, signal: AbortSignal.timeout(8_000) });
   const bundle = Buffer.from(await response.arrayBuffer());
-  if (!response.ok || digest(bundle) !== release.sha256 || !bundle.includes(backend)) {
-    throw Error('El paquete público difiere del manifiesto o del proyecto Supabase.');
+  if (!response.ok || digest(bundle) !== release.sha256 || !bundle.includes(backend) || !bundle.includes(appVersion)) {
+    throw Error('El paquete público difiere del manifiesto, del proyecto Supabase o de la versión esperada.');
   }
-  console.log(`Publicación verificada en ${site}. Commit ${commit} y esquema ${release.schema}.`);
+  console.log(`Versión ${appVersion} verificada en ${site}. Commit ${commit} y esquema ${release.schema}.`);
 } else {
   throw Error('Use wait-for-schema, record o verify.');
 }
