@@ -1,0 +1,19 @@
+# Natillera V12.2 · Pruebas
+
+## RED y GREEN
+
+| Caso | RED | GREEN |
+| --- | --- | --- |
+| Préstamo pagado después de la fecha máxima del informe | LoansHistoricalCut muestra un préstamo abierto con una cuota falsamente operativa. | La vista más reciente lo clasifica pagado. Un corte histórico sigue reconstruyendo el estado de esa fecha. |
+| Premio posterior e independiente | forensic_v122_test reproduce P0001 y ningún asiento inverso. | El premio se anula una vez, con caja cero y liquidación previa idéntica. Los casos con dependencia, entrega, comisión o fecha inválida se rechazan. |
+| Premio con respuesta perdida | FinancialCorrections carece de botón para constatar el intento original. | La referencia original devuelve el resultado ya confirmado. Playwright corta la respuesta después del commit, hace doble clic y ensaya dos reversos concurrentes con claves distintas. |
+| Desglose de créditos | SettlementDetails presenta una sola línea combinada. | El crédito de premio, el crédito bancario y el rendimiento al corte se leen por separado. Las referencias de origen se pueden consultar. |
+| Orden de cierre | La vista previa no devuelve el requisito aunque la confirmación falle. | Ambos comparten el mismo código de política. La prueba confirma y paga el neto exacto después del reparto sintético. |
+| Permisos | El catálogo concede EXECUTE de pago a anon. | SQL verifica la revocación y los controles para una identidad externa, y conserva el camino válido del administrador. |
+
+## Suites
+
+- TEST usa exclusivamente PostgreSQL 55422, API 55421 y navegador 5198. La suite SQL pasa 31 archivos y 855 aserciones. Incluye cierres, intereses 10/90, RLS, reversos, cálculo de premio y cierre de cuentas con tres créditos.
+- La prueba de transición cierra un ciclo exclusivamente sintético, verifica el rechazo de nuevas mutaciones sobre él e inicia un ciclo independiente. El primer recibo de 2027 se divide entre dos obligaciones con una sola entrada de caja.
+- El E2E de préstamos y reversos pasó en escritorio y móvil. La colección completa se ejecuta en CI del PR.
+- La restauración aislada reproduce el esquema base, aplica la migración incremental como el rol de despliegue y compara las huellas de diez tablas. Las consultas de prueba verifican la cotización con los datos restaurados sin confirmar ninguna operación real.

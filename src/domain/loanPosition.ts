@@ -35,7 +35,10 @@ export function loanSchedulesAtCut(loan:LoanContract,schedules:LoanSchedule[],po
   const applications=schedule.payment_applications?.filter(application=>actualIds.has(application.payment_id));
   const capital=applications?applications.reduce((sum,a)=>sum.plus(a.capital_amount),new Decimal(0)):new Decimal(schedule.principal_paid??0);
   const interest=applications?applications.reduce((sum,a)=>sum.plus(a.interest_amount),new Decimal(0)):new Decimal(schedule.interest_paid??0);
-  const fullyApplied=capital.gte(schedule.principal_due)&&interest.gte(schedule.interest_due)&&capital.plus(interest).gt(0);
+  const verified=applications?.filter(application=>application.final_installment_evidence);
+  const fullyApplied=verified?.length
+   ? verified.some(application=>application.final_installment_evidence?.closes_installment)
+   : capital.gte(schedule.principal_due)&&interest.gte(schedule.interest_due)&&capital.plus(interest).gt(0);
   let status=schedule.source_status??schedule.status;
   // SQL cancels pending quotas on full repayment. Before that satisfaction the
   // original schedule remains projected; a cancelled contract remains cancelled.

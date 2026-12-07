@@ -98,4 +98,15 @@ describe('cronograma original y satisfacción al corte histórico', () => {
     expect(screen.getByRole('button', { name: 'Desembolsar' })).toBeEnabled();
     expect(screen.queryByText(/Consulta histórica:/)).toBeNull();
   });
+  it('en la vista operativa muestra un cobro posterior al cierre del calendario sin volver a ofrecer la cuota', () => {
+    const closedEarlier = { ...cycle, closes_on: '2026-10-25' };
+    sessionStorage.setItem('natillera:financial-cut:' + cycle.id, '2026-10-25');
+    render(<FinancialCut cycle={closedEarlier} today="2026-10-27"><LoansPanel cycle={closedEarlier} cycleMembers={[]} loans={[loan]} payments={[receipt]} schedules={schedules} intent={null} onIntentHandled={vi.fn()} onSaved={vi.fn()} onError={vi.fn()} /></FinancialCut>);
+    expect(document.querySelector(`[data-loan-row="${loan.id}"]`)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Pagados/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ver detalle' }));
+    const detail = screen.getByRole('region', { name: 'Detalle de ' + loan.external_borrower_name });
+    expect(within(detail).queryByRole('button', { name: 'Registrar pago' })).toBeNull();
+    expect(detail.querySelector('[data-loan-payment-row]')).toBeInTheDocument();
+  });
 });

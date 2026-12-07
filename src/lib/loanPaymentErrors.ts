@@ -1,6 +1,6 @@
 import { PAYMENT_NOTES_SCHEMA_REQUIRED } from './userMessages';
 
-type Failure = 'validation' | 'concurrency' | 'permission' | 'uncertain' | 'service';
+type Failure = 'validation' | 'state' | 'concurrency' | 'permission' | 'uncertain' | 'service';
 type RpcError = { code?: string; message: string };
 
 export class LoanPaymentError extends Error {
@@ -12,6 +12,9 @@ export class LoanPaymentError extends Error {
 export function loanPaymentError(operation: string, error: RpcError | undefined, status?: number, withNotes = false) {
   const code = error?.code || (status ? `HTTP_${status}` : 'NO_RESPONSE');
   const message = error?.message ?? '';
+  if (message === 'Solo se cobran prestamos activos desembolsados.') {
+    return new LoanPaymentError(operation, code, 'state', 'El préstamo ya no admite cobros. Revisa su estado y sus recibos.');
+  }
   if (code === 'PGRST202' && withNotes) return new LoanPaymentError(operation, code, 'service', PAYMENT_NOTES_SCHEMA_REQUIRED);
   if (code === '42501' || status === 401 || status === 403 || /^No tiene permiso/.test(message)) {
     return new LoanPaymentError(operation, code, 'permission', 'Tu sesión no tiene permiso para esta operación. Revisa el acceso al préstamo.');

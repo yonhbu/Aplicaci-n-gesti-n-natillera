@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { FinancialOperation, LoanContract, LoanPayment } from '../lib/types';
-import { loanPosition } from './loanPosition';
+import type { FinancialOperation, LoanContract, LoanPayment, LoanSchedule } from '../lib/types';
+import { loanPosition, loanSchedulesAtCut } from './loanPosition';
 
 const loan = {
   id: 'historical-loan', principal: '500000', legacy_paid_capital_amount: '0',
@@ -20,6 +20,21 @@ const receipt = {
 const reversal = { id: 'undo', reverses_operation_id: receipt.operation_id, effective_date: '2026-10-27' } as FinancialOperation;
 
 describe('estado contractual de un pago total según su fecha y reverso', () => {
+  it('proyecta la evidencia V12.1 de última cuota y la retira en la fecha del reverso', () => {
+    const schedule = {
+      id: 'final-quota', loan_id: loan.id, installment_number: 4, due_date: '2026-10-26',
+      principal_due: '500001', interest_due: '0', source_status: 'cancelled', status: 'paid',
+      payment_applications: [{
+        id: 'verified', loan_id: loan.id, schedule_id: 'final-quota', payment_id: receipt.id,
+        capital_amount: '500000', interest_amount: '0', final_installment_evidence: { closes_installment: true }
+      }]
+    } as LoanSchedule;
+    expect(loanSchedulesAtCut(loan, [schedule], loanPosition(loan, [receipt], '2026-10-26'))[0].status).toBe('paid');
+    const current = { ...loan, status: 'active' as const };
+    const undone = [reversal];
+    const reversed = [{ ...receipt, status: 'reversed' as const }];
+    expect(loanSchedulesAtCut(current, [{ ...schedule, source_status: 'projected' }], loanPosition(current, reversed, '2026-10-27', undone))[0].status).toBe('projected');
+  });
   it('un pago total del 26 no oculta una deuda de 500.000 en el corte del 25', () => {
     const before = loanPosition(loan, [receipt], '2026-10-25');
     expect(before.pendingPrincipal.toFixed(2)).toBe('500000.00');

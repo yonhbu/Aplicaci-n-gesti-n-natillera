@@ -40,6 +40,7 @@ export interface SettlementPreview {
   debt_items?: { loan_id: string; principal_amount: number; interest_amount: number; quote?: SettlementLoanQuote }[];
   prize_items?: { prize_id: string; net_amount: number; awarded_at: string }[];
   credit_items?: { credit_id: string; source_type: string; amount: number; effective_date: string }[];
+  savings_sources?: { contribution_id: string; amount: number; effective_date: string; applied_month: number; applied_year: number }[];
   preview_hash: string;
   capital: number;
   recognized_yield_unrounded: number;
@@ -52,6 +53,7 @@ export interface SettlementPreview {
   principal_debt: number;
   loan_interest_due?: number;
   loan_quote_blockers?: string[];
+  close_order_blocker?: string;
   p013_first_month_interest: number;
   debts: number;
   annual_admin_fee: number;

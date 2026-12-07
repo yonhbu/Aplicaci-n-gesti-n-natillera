@@ -62,6 +62,56 @@ select throws_ok($$select public.confirm_member_settlement('a1200000-0000-4000-8
   'P0001', 'La fecha de corte futura solo se puede previsualizar.', 'future cut is simulation only');
 set local natillera.civil_today = '2026-12-19';
 
+savepoint three_credited_prizes;
+select public.record_bank_opening('a1200000-0000-4000-8000-000000000003',
+  (select id from public.bank_accounts where workspace_id='a1200000-0000-4000-8000-000000000002'),
+  'v122-test-bank-opening','2026-01-01',1000000,'Synthetic payment funding');
+select public.create_polla_activity('a1200000-0000-4000-8000-000000000003',2026,m,'Synthetic dated game '||m)
+from generate_series(7,9) m;
+select public.register_polla_contribution(a.id,'a1200000-0000-4000-8000-000000000005','v122-test-award-dues-'||a.period_month,
+ 10000,make_date(2026,a.period_month,1)) from public.polla_activities a where a.cycle_id='a1200000-0000-4000-8000-000000000003';
+reset role;
+with source as materialized (
+ select a.*,public.create_b_operation(a.workspace_id,a.cycle_id,'v122-test-other-members-'||a.period_month,'polla_contribution',
+  make_date(2026,a.period_month,1),'polla_activities',a.id,'{}',jsonb_build_array(
+    jsonb_build_object('account','cash','amount',40000),
+    jsonb_build_object('account','polla_pool','amount',-40000,'polla_activity_id',a.id))) operation
+ from public.polla_activities a where a.cycle_id='a1200000-0000-4000-8000-000000000003'
+)
+insert into public.polla_contributions(workspace_id,cycle_id,activity_id,operation_id,idempotency_key,amount,paid_date,legacy_collective,legacy_id)
+select workspace_id,cycle_id,id,(operation).id,'v122-test-collective-'||period_month,40000,make_date(2026,period_month,1),true,
+ 'v122-collective-'||period_month from source;
+set local role authenticated;
+select public.award_polla_prize_to_capital(a.id,'a1200000-0000-4000-8000-000000000005','v122-test-award-'||a.period_month,
+ 50000,d.day) from public.polla_activities a
+join (values (7,'2026-12-02'::date),(8,'2026-12-04'::date),(9,'2026-12-05'::date)) d(month,day) on d.month=a.period_month
+where a.cycle_id='a1200000-0000-4000-8000-000000000003';
+create temp table v122_three_prizes as select pg_temp.final_quote('2026-12-05') q;
+select is((select (q->>'capital_credits')::numeric from v122_three_prizes),135000::numeric,'the three funded awards add 135000 once');
+select is((select jsonb_array_length(q->'credit_items') from v122_three_prizes),3,'the quote points to the three capital credits');
+select is((select (q->>'pending_net_prizes')::numeric from v122_three_prizes),0::numeric,'the same prizes never enter pending cash');
+select is((select (q->>'net')::numeric from v122_three_prizes),928188.73::numeric,'three prizes yield the verified final account');
+select is((select q->>'close_order_blocker' from v122_three_prizes),'Primero confirme el reparto de rendimientos Pibank del cierre.',
+ 'preview exposes the same closing prerequisite as confirmation');
+select throws_ok($$select public.confirm_member_settlement('a1200000-0000-4000-8000-000000000005',
+ 'v122-test-final-blocked','2026-12-05',0,0,0,(select q->>'preview_hash' from v122_three_prizes))$$,
+ 'P0001','Primero confirme el reparto de rendimientos Pibank del cierre.','official cut preserves the prerequisite');
+create temp table v122_bank_quote as select public.preview_bank_yield_distribution('a1200000-0000-4000-8000-000000000003','2026-12-05') q;
+select public.confirm_bank_yield_distribution('a1200000-0000-4000-8000-000000000003','2026-12-05','v122-test-bank-yield',
+ (select q->>'preview_hash' from v122_bank_quote));
+create temp table v122_ready_quote as select pg_temp.final_quote('2026-12-05') q;
+select is((select (q->>'net')::numeric from v122_ready_quote),928188.73::numeric,'publishing bank yield moves it into capital exactly once');
+create temp table v122_final_account as select (public.confirm_member_settlement('a1200000-0000-4000-8000-000000000005',
+ 'v122-test-final-prizes','2026-12-05',0,0,0,(select q->>'preview_hash' from v122_ready_quote))).*;
+select is((select net_amount from v122_final_account),928188.73::numeric,'confirmed account equals the verified quote');
+select is((select count(*) from public.member_capital_credits where cycle_id='a1200000-0000-4000-8000-000000000003' and source_type='polla_prize'),3::bigint,'confirmation never recreates the prize credits');
+select lives_ok($$select public.pay_member_settlement((select id from v122_final_account),'v122-test-pay-prizes','2026-12-05',
+ 'bank',(select id from public.bank_accounts where workspace_id='a1200000-0000-4000-8000-000000000002'),'Synthetic verified destination')$$,
+ 'the quoted transfer can be paid atomically in TEST');
+select is((select sum(amount) from public.ledger_entries where operation_id=(select paid_operation_id from public.member_settlements where id=(select id from v122_final_account)) and account='cash'),
+ -928189::numeric,'the sole cash transfer uses the quoted rounding');
+rollback to three_credited_prizes;
+
 select is(pg_temp.final_quote(cut)#>'{debt_items,0,quote}',
   public.quote_loan_prepayment(pg_temp.loan_id('v12-one-month'), cut),
   'both channels return exactly the same loan quote for ' || cut)

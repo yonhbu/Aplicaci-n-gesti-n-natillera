@@ -3,12 +3,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const schemaRequired = '20261204000100';
+const schemaRequired = '20261207000100';
 const site = 'https://animated-khapse-b89d4a.netlify.app';
 const backend = 'https://cuqkyiydquullblevmhs.supabase.co';
 const action = process.argv[2];
 const commit = action === 'verify' ? process.env.GITHUB_SHA : process.env.COMMIT_REF;
-if (!/^[0-9a-f]{40}$/.test(commit ?? '')) throw Error('El commit de publicación debe ser un SHA completo.');
+if (action !== 'guard-preview' && !/^[0-9a-f]{40}$/.test(commit ?? '')) throw Error('El commit de publicación debe ser un SHA completo.');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const htmlAsset = html => html.match(/<script\b[^>]*\bsrc="(\/assets\/[^"]+\.js)"[^>]*>/)?.[1];
@@ -29,7 +29,11 @@ async function runUntilReady(label, check) {
   throw Error(`La verificación de ${label} agotó el tiempo. Se requiere revisar el despliegue.`);
 }
 
-if (action === 'wait-for-schema' || action === 'record') {
+if (action === 'guard-preview') {
+  if (process.env.VITE_SUPABASE_URL?.trim().replace(/\/$/, '') === backend) {
+    throw Error('El despliegue de prueba requiere un Supabase ajeno a producción.');
+  }
+} else if (action === 'wait-for-schema' || action === 'record') {
   const appUrl = process.env.VITE_SUPABASE_URL?.replace(/\/$/, '');
   const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   if (process.env.CONTEXT !== 'production' || appUrl !== backend || !key) {
