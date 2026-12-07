@@ -24,6 +24,15 @@ set local natillera.test_clock_enabled = 'on';
 set local role authenticated;
 set local request.jwt.claim.sub = '09800000-0000-0000-0000-000000000001';
 
+-- Synthetic opening cash for the disbursements exercised below.
+reset role;
+select public.create_b_operation(c.workspace_id, c.id, 'fin08-test-cash-opening-1', 'legacy_opening', c.starts_on,
+  'cycles', c.id, '{"source":"synthetic_cash_funding"}',
+  '[{"account":"cash","amount":500000,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-500000}]')
+from public.cycles c where c.id = '29800000-0000-0000-0000-000000000001';
+set local role authenticated;
+
+
 select throws_ok($$ select * from public.fin_test_clock $$, null, null, 'el navegador no puede leer ni cambiar el reloj de pruebas');
 select is(public.fin_civil_today(), '2026-12-05'::date, 'el servidor usa el reloj de pruebas en TEST');
 

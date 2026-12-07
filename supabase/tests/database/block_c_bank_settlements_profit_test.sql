@@ -118,6 +118,19 @@ select throws_ok(
   'confirmacion con preview obsoleta se rechaza'
 );
 
+
+-- Synthetic opening cash for the disbursements exercised below.
+reset role;
+select public.create_b_operation(c.workspace_id, c.id, 'c-test-cash-opening-1', 'legacy_opening', c.starts_on,
+  'cycles', c.id, '{"source":"synthetic_cash_funding"}',
+  '[{"account":"cash","amount":1549506,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-1549506}]')
+from public.cycles c where c.id = '23000000-0000-0000-0000-000000000001';
+select public.create_b_operation(c.workspace_id, c.id, 'c-test-cash-opening-2', 'legacy_opening', c.starts_on,
+  'cycles', c.id, '{"source":"synthetic_cash_funding"}',
+  '[{"account":"cash","amount":100000,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-100000}]')
+from public.cycles c where c.id = '23000000-0000-0000-0000-000000000002';
+set local role authenticated;
+
 do $$
 declare
   activity_id uuid;
@@ -206,7 +219,7 @@ begin
   select id into loan_id from public.create_loan_contract('23000000-0000-0000-0000-000000000002', 'utility-loan-c', borrower, null, null, 100000, 'fixed_interest', 'MONTHLY_FIXED', 1, 1, '2026-09-01');
   perform public.confirm_loan_disbursement(loan_id, 'utility-loan-disb-c', '2026-09-01');
   perform public.record_loan_payment(loan_id, 'utility-interest-c', '2026-10-01', 200000, 100000, 100000, 'regular');
-  perform public.record_manual_cash_movement('23000000-0000-0000-0000-000000000002', 'utility-expense-c', '2026-10-02', 70000, 'expense', 'costo ficticio para liquidez 30000');
+  perform public.record_manual_cash_movement('23000000-0000-0000-0000-000000000002', 'utility-expense-c', '2026-10-02', 170000, 'expense', 'costo ficticio para liquidez 30000');
 end $$;
 
 select lives_ok(

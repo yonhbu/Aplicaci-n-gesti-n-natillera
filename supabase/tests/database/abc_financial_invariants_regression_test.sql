@@ -36,6 +36,15 @@ values
 set local role authenticated;
 set local request.jwt.claim.sub = '04000000-0000-0000-0000-000000000001';
 
+-- Synthetic opening cash for the disbursements exercised below.
+reset role;
+select public.create_b_operation(c.workspace_id, c.id, 'abc-test-cash-opening-1', 'legacy_opening', c.starts_on,
+  'cycles', c.id, '{"source":"synthetic_cash_funding"}',
+  '[{"account":"cash","amount":502,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-502}]')
+from public.cycles c where c.id = '24000000-0000-0000-0000-000000000001';
+set local role authenticated;
+
+
 select lives_ok(
   $$ select public.create_bank_account('24000000-0000-0000-0000-000000000001', 'Banco ABC', 'Banco TEST', '****9999') $$,
   'crea banco para regresiones ABC'

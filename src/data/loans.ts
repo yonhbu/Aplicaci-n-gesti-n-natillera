@@ -126,11 +126,12 @@ export async function createLoanContract(input: {
   return data as LoanContract;
 }
 
-export async function confirmLoanDisbursement(loanId: string, date: string, idempotencyKey: string) {
-  const { data, error } = await supabase.rpc('confirm_loan_disbursement', {
+export async function confirmLoanDisbursement(loanId: string, date: string, idempotencyKey: string, bankAccountId?: string) {
+  const { data, error } = await supabase.rpc(bankAccountId ? 'confirm_located_loan_disbursement' : 'confirm_loan_disbursement', {
     p_loan_id: loanId,
     p_idempotency_key: idempotencyKey,
-    p_disbursed_date: date
+    p_disbursed_date: date,
+    ...(bankAccountId ? { p_location: 'bank', p_bank_account_id: bankAccountId } : {})
   });
   if (error) throw new Error(error.message);
   return data as LoanContract;

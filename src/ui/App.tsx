@@ -2856,7 +2856,8 @@ export function LoansPanel({
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [payMode, setPayMode] = useState<PayMode>('cuota');
   const [showPaidInstallments, setShowPaidInstallments] = useState(false);
-  const [disburseTarget, setDisburseTarget] = useState<{ loanId: string; date: string } | null>(null);
+  const [disburseTarget, setDisburseTarget] = useState<{ loanId: string; date: string; origin: MoneySheetLocation } | null>(null);
+  const pendingDisbursement = disburseTarget ? readPendingFinancialOperation(`loan:disburse:${cycle.id}:${disburseTarget.loanId}`) : null;
 
   const today = todayCivilDate();
   const financialCut = useFinancialCut();
@@ -3145,14 +3146,25 @@ export function LoansPanel({
   function openDisburse(loan: LoanContract) {
     if (historicalCut) { setLoanError(historicalMessage); return; }
     setLoanError('');
-    setDisburseTarget({ loanId: loan.id, date: loan.start_date || todayCivilDate() });
+    const attempt = readPendingFinancialOperation(`loan:disburse:${cycle.id}:${loan.id}`);
+    let saved: { disbursementDate?: string; bankAccountId?: string } = {};
+    if (attempt) {
+      try { saved = JSON.parse(attempt.canonicalPayload); }
+      catch { setLoanError('Revisa la referencia del desembolso pendiente.'); return; }
+    }
+    setDisburseTarget({
+      loanId: loan.id, date: saved.disbursementDate || loan.start_date || todayCivilDate(),
+      origin: { location: saved.bankAccountId ? 'bank' : 'cash', bankAccountId: saved.bankAccountId ?? '' }
+    });
   }
 
-  async function disburseLoan(loanId: string, disbursementDate: string) {
+  async function disburseLoan({ loanId, date: disbursementDate, origin }: NonNullable<typeof disburseTarget>) {
     if (historicalCut) { setLoanError(historicalMessage); return; }
+    if (origin.location === 'bank' && !origin.bankAccountId) return;
+    const bankAccountId = origin.location === 'bank' ? origin.bankAccountId : undefined;
     await runPendingFinancialAction({
       scope: `loan:disburse:${cycle.id}:${loanId}`,
-      payload: { loanId, disbursementDate },
+      payload: { loanId, disbursementDate, ...(bankAccountId ? { bankAccountId } : {}) },
       setPending,
       onSaved: async () => {
         setDisburseTarget(null);
@@ -3162,7 +3174,7 @@ export function LoansPanel({
         setLoanError(userSafeError(error));
         onError(error);
       },
-      action: (idempotencyKey) => confirmLoanDisbursement(loanId, disbursementDate, idempotencyKey)
+      action: (idempotencyKey) => confirmLoanDisbursement(loanId, disbursementDate, idempotencyKey, bankAccountId)
     });
   }
 
@@ -3455,7 +3467,7 @@ export function LoansPanel({
           {selectedRow.loan.status === 'draft' ? (
             <div className="next-payment">
               <span className="next-label">Falta desembolsar</span>
-              <p className="muted">Al desembolsar salen {formatCop(selectedRow.loan.principal)} de caja. Confirmarás la fecha antes de guardar.</p>
+              <p className="muted">Al desembolsar salen {formatCop(selectedRow.loan.principal)}. Indica su origen y fecha.</p>
               {historicalCut ? <p className="field-hint">{historicalMessage}</p> : null}
               <Button type="button" onClick={() => openDisburse(selectedRow.loan)} disabled={pending || historicalCut}>Desembolsar</Button>
             </div>
@@ -3634,16 +3646,17 @@ export function LoansPanel({
       ) : null}
 
       {disburseTarget ? (
-        <Sheet title="Desembolsar préstamo" onClose={() => setDisburseTarget(null)}>
+        <Sheet title="Desembolsar préstamo" closeDisabled={pending} onClose={() => setDisburseTarget(null)}>
           <div className="sheet-form">
             {(() => {
               const target = loanRows.find((row) => row.loan.id === disburseTarget.loanId);
-              return target ? <p className="sheet-sub">{target.borrower} · salen {formatCop(target.loan.principal)} de caja</p> : null;
+              return target ? <p className="sheet-sub">{target.borrower} · salen {formatCop(target.loan.principal)}</p> : null;
             })()}
             {loanError ? <InlineNotice tone="danger">{loanError}</InlineNotice> : null}
-            <label>Fecha del desembolso<input type="date" value={disburseTarget.date} onChange={(event) => setDisburseTarget({ ...disburseTarget, date: event.target.value })} disabled={pending} required /></label>
+            <label>Fecha del desembolso<input type="date" value={disburseTarget.date} onChange={(event) => setDisburseTarget({ ...disburseTarget, date: event.target.value })} disabled={pending || !!pendingDisbursement} required /></label>
             <small className="field-hint">Es el día en que el dinero salió de verdad. Desde ahí corre el cronograma.</small>
-            <Button type="button" disabled={pending || !disburseTarget.date} onClick={() => void disburseLoan(disburseTarget.loanId, disburseTarget.date)}>{pending ? 'Guardando...' : 'Confirmar desembolso'}</Button>
+            <LocationPicker label="Origen del desembolso" value={disburseTarget.origin} onChange={origin => setDisburseTarget({ ...disburseTarget, origin })} bankAccounts={bankAccounts} disabled={pending || !!pendingDisbursement} />
+            <Button type="button" disabled={pending || !disburseTarget.date || (disburseTarget.origin.location === 'bank' && !disburseTarget.origin.bankAccountId)} onClick={() => void disburseLoan(disburseTarget)}>{pending ? 'Guardando...' : 'Confirmar desembolso'}</Button>
           </div>
         </Sheet>
       ) : null}

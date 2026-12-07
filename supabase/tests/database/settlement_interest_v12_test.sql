@@ -26,6 +26,13 @@ select public.create_bank_account('a1200000-0000-4000-8000-000000000003', 'Banco
 select public.record_bank_interest_received('a1200000-0000-4000-8000-000000000003',
   (select id from public.bank_accounts where workspace_id = 'a1200000-0000-4000-8000-000000000002'),
   'v12-synthetic-yield', '2026-12-01', 28188.73, 0, 0, 'Ingreso bancario sintético');
+
+-- Synthetic opening cash for the disbursements exercised below.
+select public.create_b_operation(c.workspace_id, c.id, 'interest-test-cash-opening-1', 'legacy_opening', c.starts_on,
+  'cycles', c.id, '{"source":"synthetic_cash_funding"}',
+  '[{"account":"cash","amount":1200000,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-1200000}]')
+from public.cycles c where c.id = 'a1200000-0000-4000-8000-000000000003';
+
 select public.confirm_loan_disbursement(
   (public.create_loan_contract('a1200000-0000-4000-8000-000000000003', 'v12-one-month',
     'a1200000-0000-4000-8000-000000000004', null, null, 300000, 'fixed_interest', 'MONTHLY_FIXED', .05, 1, '2026-11-18')).id,

@@ -166,6 +166,81 @@ end $$;
 revoke all on function public.preview_member_settlement(uuid,date,numeric,numeric,numeric) from public,anon;
 grant execute on function public.preview_member_settlement(uuid,date,numeric,numeric,numeric) to authenticated;
 
+-- Record the actual source in the disbursement itself. The compatibility RPC
+-- still denotes cash and passes through the same balance and dependency checks.
+create function public.confirm_located_loan_disbursement(p_loan_id uuid,p_idempotency_key text,p_disbursed_date date,
+  p_location text,p_bank_account_id uuid)
+returns public.loan_contracts language plpgsql security definer set search_path=public,pg_temp as $$
+declare
+  loan public.loan_contracts%rowtype;
+  operation public.financial_operations%rowtype;
+  cycle_status text;
+  payload jsonb;
+  available numeric;
+  minimum numeric;
+begin
+  select * into loan from public.loan_contracts where id=p_loan_id;
+  if loan.id is null or auth.uid() is null or not public.current_user_is_workspace_admin(loan.workspace_id) then
+    raise exception using errcode='42501',message='No tiene permiso sobre este prestamo.';
+  end if;
+  select status into cycle_status from public.cycles where id=loan.cycle_id for update;
+  select * into loan from public.loan_contracts where id=p_loan_id for update;
+  if p_disbursed_date is null or not isfinite(p_disbursed_date) then raise exception 'Fecha de desembolso invalida.'; end if;
+  if p_location is null or p_location not in ('cash','bank') or (p_location='bank')<>(p_bank_account_id is not null) then
+    raise exception 'Origen de desembolso invalido.';
+  end if;
+  payload:=jsonb_build_object('loan_id',loan.id,'principal',loan.principal,'liquidity_location',p_location);
+  if p_bank_account_id is not null then payload:=payload||jsonb_build_object('bank_account_id',p_bank_account_id); end if;
+
+  select * into operation from public.financial_operations where workspace_id=loan.workspace_id and idempotency_key=btrim(p_idempotency_key);
+  if operation.id is not null then
+    if operation.cycle_id=loan.cycle_id and operation.operation_type='loan_disbursement'
+      and operation.reference_id=loan.id and operation.effective_date=p_disbursed_date and operation.payload=payload
+      and (operation.id=loan.disbursed_operation_id
+        or exists(select 1 from public.financial_operations r where r.reverses_operation_id=operation.id)) then
+      return loan;
+    end if;
+    raise exception 'La clave de idempotencia del desembolso ya existe con otro contenido.';
+  end if;
+  if cycle_status<>'active' or loan.status<>'draft' or loan.disbursed_operation_id is not null then
+    raise exception 'El prestamo no esta disponible para desembolso.';
+  end if;
+  if p_bank_account_id is not null and not exists (
+    select 1 from public.bank_accounts b where b.id=p_bank_account_id and b.workspace_id=loan.workspace_id and b.status='active'
+  ) then raise exception 'Cuenta bancaria no disponible.'; end if;
+  if exists(select 1 from public.member_settlements s where s.cycle_id=loan.cycle_id
+    and s.member_id=loan.borrower_member_id and s.status in ('confirmed','paid') and s.cut_date>=p_disbursed_date) then
+    raise exception 'El desembolso retroactivo se cruza con una cuenta final confirmada.';
+  end if;
+
+  available:=public.cash_available_at(loan.cycle_id,p_disbursed_date,p_location,p_bank_account_id);
+  with daily as (
+    select o.effective_date,sum(e.amount) movement
+    from public.ledger_entries e join public.financial_operations o on o.id=e.operation_id
+    where e.cycle_id=loan.cycle_id and e.account='cash' and e.liquidity_location=p_location
+      and e.bank_account_id is not distinct from p_bank_account_id and o.effective_date>p_disbursed_date
+    group by o.effective_date
+  ), running as (select available+sum(movement) over(order by effective_date) balance from daily)
+  select least(available,coalesce(min(balance),available)) into minimum from running;
+  if minimum<loan.principal then
+    raise exception using errcode='P1224',message='La ubicacion de desembolso no tiene fondos suficientes.';
+  end if;
+  operation:=public.create_b_operation(loan.workspace_id,loan.cycle_id,p_idempotency_key,'loan_disbursement',p_disbursed_date,
+    'loan_contracts',loan.id,payload,jsonb_build_array(
+      jsonb_build_object('account','loans_receivable','amount',loan.principal,'loan_id',loan.id),
+      jsonb_build_object('account','cash','amount',-loan.principal,'loan_id',loan.id,'liquidity_location',p_location,'bank_account_id',p_bank_account_id)
+    ));
+  update public.loan_contracts set status='active',disbursed_operation_id=operation.id where id=loan.id returning * into loan;
+  return loan;
+end $$;
+revoke all on function public.confirm_located_loan_disbursement(uuid,text,date,text,uuid) from public,anon;
+grant execute on function public.confirm_located_loan_disbursement(uuid,text,date,text,uuid) to authenticated;
+
+create or replace function public.confirm_loan_disbursement(p_loan_id uuid,p_idempotency_key text,p_disbursed_date date)
+returns public.loan_contracts language sql security definer set search_path=public,pg_temp as $$
+  select public.confirm_located_loan_disbursement($1,$2,$3,'cash',null)
+$$;
+
 create or replace function public.natillera_release_schema() returns text
 language sql immutable set search_path=pg_catalog as $$ select '20261207000100'::text $$;
 

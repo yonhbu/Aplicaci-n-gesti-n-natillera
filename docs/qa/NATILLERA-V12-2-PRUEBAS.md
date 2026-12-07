@@ -10,10 +10,11 @@
 | Desglose de créditos | SettlementDetails presenta una sola línea combinada. | El crédito de premio, el crédito bancario y el rendimiento al corte se leen por separado. Las referencias de origen se pueden consultar. |
 | Orden de cierre | La vista previa no devuelve el requisito aunque la confirmación falle. | Ambos comparten el mismo código de política. La prueba confirma y paga el neto exacto después del reparto sintético. |
 | Permisos | El catálogo concede EXECUTE de pago a anon. | SQL verifica la revocación y los controles para una identidad externa, y conserva el camino válido del administrador. |
+| Desembolso y liquidez | La RPC antigua aceptó un borrador por encima de la caja disponible y lo activó. | La RPC rechaza esa salida y la que causaría un déficit retroactivo en banco. Un desembolso con fondos activa el préstamo, conserva la cuenta de origen y reusa la operación al reintentar. |
 
 ## Suites
 
-- TEST usa exclusivamente PostgreSQL 55422, API 55421 y navegador 5198. La suite SQL pasa 31 archivos y 855 aserciones. Incluye cierres, intereses 10/90, RLS, reversos, cálculo de premio y cierre de cuentas con tres créditos.
+- TEST usa exclusivamente PostgreSQL 55422, API 55421 y navegador 5198. La suite SQL pasa 31 archivos y 863 aserciones. Incluye cierres, intereses 10/90, RLS, reversos, fondeo, cálculo de premio y cierre de cuentas con tres créditos.
 - La prueba de transición cierra un ciclo exclusivamente sintético, verifica el rechazo de nuevas mutaciones sobre él e inicia un ciclo independiente. El primer recibo de 2027 se divide entre dos obligaciones con una sola entrada de caja.
 - El E2E de préstamos y reversos pasó en escritorio y móvil. La colección completa se ejecuta en CI del PR.
 - La restauración aislada reproduce el esquema base, aplica la migración incremental como el rol de despliegue y compara las huellas de diez tablas. Las consultas de prueba verifican la cotización con los datos restaurados sin confirmar ninguna operación real.

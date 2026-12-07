@@ -76,6 +76,28 @@ select ok(not has_function_privilege('anon','public.pay_member_settlement(uuid,t
  'anonymous role cannot invoke financial payout');
 select ok(has_function_privilege('authenticated','public.pay_member_settlement(uuid,text,date,text,uuid,text)','execute'),
  'authenticated permission reaches the workspace guard');
+create temporary table v122_unfunded as select id from public.create_loan_contract('a1220000-0000-4000-8000-000000000003',
+ 'synth-v122-large-loan',null,'Synthetic unfunded borrower',null,10000000,'amortized','MONTHLY_FIXED',0,1,'2026-11-01');
+select throws_ok($$select public.confirm_loan_disbursement((select id from v122_unfunded),'synth-v122-no-cash','2026-12-01')$$,
+ 'P1224','La ubicacion de desembolso no tiene fondos suficientes.','a loan cannot create a cash deficit');
+select is((select status from public.loan_contracts where id=(select id from v122_unfunded)),'draft','rejecting an unfunded disbursement preserves the draft');
+create temporary table v122_backdated as select id from public.create_loan_contract('a1220000-0000-4000-8000-000000000003',
+ 'synth-v122-older-loan',null,'Synthetic backdated loan',null,480000,'amortized','MONTHLY_FIXED',0,1,'2026-01-05');
+select throws_ok($$select public.confirm_located_loan_disbursement((select id from v122_backdated),'synth-v122-future-deficit','2026-01-05','bank',
+ (select id from public.bank_accounts where display_name='Synthetic V12.2 bank'))$$,'P1224',null,
+ 'an older source with enough money then cannot leave a later posted deficit');
+create temporary table v122_bank_loan as select id from public.create_loan_contract('a1220000-0000-4000-8000-000000000003',
+ 'synth-v122-bank-loan',null,'Synthetic bank loan',null,100000,'amortized','MONTHLY_FIXED',0,1,'2026-11-01');
+select lives_ok($$select public.confirm_located_loan_disbursement((select id from v122_bank_loan),'synth-v122-bank-disburse','2026-11-01','bank',
+ (select id from public.bank_accounts where display_name='Synthetic V12.2 bank'))$$,'bank origin records a funded disbursement');
+select lives_ok($$select public.confirm_located_loan_disbursement((select id from v122_bank_loan),'synth-v122-bank-disburse','2026-11-01','bank',
+ (select id from public.bank_accounts where display_name='Synthetic V12.2 bank'))$$,'same source and key are idempotent');
+select throws_ok($$select public.confirm_loan_disbursement((select id from v122_bank_loan),'synth-v122-bank-disburse','2026-11-01')$$,'P0001',null,
+ 'the same key cannot change the source to cash');
+select is((select sum(e.amount) from public.ledger_entries e join public.financial_operations o on o.id=e.operation_id
+ where o.idempotency_key='synth-v122-bank-disburse' and e.account='cash' and e.liquidity_location='bank' and e.bank_account_id is not null),
+ -100000::numeric,'only the verified bank source funds the disbursement');
+select is((select count(*) from public.financial_operations where idempotency_key='synth-v122-bank-disburse'),1::bigint,'one outflow operation');
 select is((select count(*) from (select operation_id from public.ledger_entries where cycle_id='a1220000-0000-4000-8000-000000000003' group by operation_id having sum(amount)<>0) d),
  0::bigint,'every synthetic operation balances individually');
 reset role;

@@ -45,6 +45,13 @@ select public.locate_unknown_liquidity('a4000000-0000-4000-8000-000000000003','s
 create temp table p005 as select id from public.create_loan_contract('a4000000-0000-4000-8000-000000000003','synthetic-p005','a4000000-0000-4000-8000-000000000004',null,null,550000,'amortized','EA',0.12,6,'2026-07-01');
 create temp table p013 as select id from public.create_loan_contract('a4000000-0000-4000-8000-000000000003','synthetic-p013','a4000000-0000-4000-8000-000000000004',null,null,500000,'fixed_interest','MONTHLY_FIXED',0.15,3,'2026-10-08');
 select public.set_loan_settlement_agreement((select id from p013),'P013_FIRST_MONTH');
+
+-- Synthetic opening cash for the disbursements exercised below.
+select public.create_b_operation(c.workspace_id, c.id, 'edna-test-cash-opening-1', 'legacy_opening', c.starts_on,
+  'cycles', c.id, '{"source":"synthetic_cash_funding"}',
+  '[{"account":"cash","amount":1050000,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-1050000}]')
+from public.cycles c where c.id = 'a4000000-0000-4000-8000-000000000003';
+
 select public.confirm_loan_disbursement((select id from p005),'synthetic-p005-disbursement','2026-07-01');
 select public.confirm_loan_disbursement((select id from p013),'synthetic-p013-disbursement','2026-10-08');
 select public.record_bank_interest_received('a4000000-0000-4000-8000-000000000003',(select id from public.bank_accounts where workspace_id='a4000000-0000-4000-8000-000000000002'),'synthetic-bank-yield','2026-10-01',29.25,0,0,'Synthetic received yield');
