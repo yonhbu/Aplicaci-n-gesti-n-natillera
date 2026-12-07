@@ -1,11 +1,11 @@
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {Cycle,FinancialOperation,LoanContract,LoanSchedule,PollaPrize} from '../lib/types';
-const mocks=vi.hoisted(()=>({reverse:vi.fn(),prize:vi.fn(),cancel:vi.fn()}));
+const mocks=vi.hoisted(()=>({reverse:vi.fn(),prize:vi.fn(),cancel:vi.fn(),status:vi.fn()}));
 vi.mock('../lib/supabase',()=>({supabase:{}}));
 vi.mock('./PollaHistoricalRights',()=>({PollaHistoricalRights:()=>null}));
 vi.mock('../data/finance',async original=>({...await original<object>(),reverseFinancialOperation:mocks.reverse}));
-vi.mock('../data/polla',async original=>({...await original<object>(),reversePollaPrize:mocks.prize,cancelPollaActivity:mocks.cancel}));
+vi.mock('../data/polla',async original=>({...await original<object>(),reversePollaPrize:mocks.prize,cancelPollaActivity:mocks.cancel,lookupPollaPrizeReversal:mocks.status}));
 vi.mock('../data/blockC',async original=>({...await original<object>(),getServerCivilToday:vi.fn().mockResolvedValue('2026-10-16')}));
 import {FinancialCorrections,LoansPanel,MoreTabs,PollaPanel,UndoOperationButton,UndoPollaButton} from './App';
 const cycle={id:'cycle',workspace_id:'workspace',year:2026,name:'2026',starts_on:'2026-01-01',closes_on:'2026-12-15',status:'active'} as Cycle;
@@ -31,6 +31,20 @@ describe('financial correction controls without a browser',()=>{
     mocks.prize.mockRejectedValue(new Error('El premio tiene una liquidacion dependiente; no se puede revertir por separado.'));const saved=vi.fn();
     render(<FinancialCorrections operations={[]} onSaved={saved} onError={vi.fn()}><UndoPollaButton target={{kind:'prize',id:'prize-id',label:'Premio $45.000',date:'2026-09-01'}}/></FinancialCorrections>);
     fireEvent.click(screen.getByRole('button',{name:'Anular premio'}));fireEvent.click(screen.getByRole('button',{name:'Confirmar anulación'}));await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('liquidacion dependiente'));expect(mocks.prize).toHaveBeenCalledTimes(1);expect(mocks.reverse).not.toHaveBeenCalled();expect(saved).not.toHaveBeenCalled();
+  });
+  it('verifica la referencia de un reverso con respuesta perdida y evita reenviarlo si ya existe', async () => {
+    mocks.prize.mockRejectedValueOnce(new Error('Failed to fetch'));
+    mocks.status.mockResolvedValue('posted');
+    const saved=vi.fn().mockResolvedValue(undefined);
+    render(<FinancialCorrections operations={[]} onSaved={saved} onError={vi.fn()}><UndoPollaButton target={{kind:'prize',id:'prize-id',label:'Premio $45.000',date:'2026-09-01'}}/></FinancialCorrections>);
+    fireEvent.click(screen.getByRole('button',{name:'Anular premio'}));
+    fireEvent.click(screen.getByRole('button',{name:'Confirmar anulación'}));
+    await expect(screen.findByText(/Resultado de la anulación pendiente de verificar/)).resolves.toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'Verificar anulación'}));
+    await waitFor(()=>expect(saved).toHaveBeenCalledTimes(1));
+    expect(mocks.status).toHaveBeenCalledWith('prize-id',mocks.prize.mock.calls[0][0].idempotencyKey);
+    expect(mocks.prize).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button',{name:'Anular premio'})).toBeNull();
   });
   it('already reversed operations have no second undo action',()=>{
     render(<FinancialCorrections operations={[operation,{...operation,id:'undo',operation_type:'reversal',reverses_operation_id:operation.id}]} onSaved={vi.fn()} onError={vi.fn()}><UndoOperationButton operationId={operation.id}/></FinancialCorrections>);expect(screen.queryByRole('button',{name:'Anular'})).toBeNull();

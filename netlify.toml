@@ -1,5 +1,5 @@
 [build]
-  command = "npm run build"
+  command = "node scripts/netlify-release.mjs guard-preview && npm run build"
   publish = "dist"
 
 [context.production]

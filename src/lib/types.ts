@@ -147,6 +147,7 @@ export interface LoanPaymentApplication {
   payment_id: string;
   capital_amount: string;
   interest_amount: string;
+  final_installment_evidence?: { closes_installment?: boolean } | null;
 }
 
 export interface LoanPayment {
@@ -211,6 +212,9 @@ export interface PollaPrize {
   net_amount: string;
   status: 'pending_payment' | 'paid' | 'settled' | 'reversed';
   awarded_at: string | null;
+  award_operation_id?: string | null;
+  paid_operation_id?: string | null;
+  created_at?: string;
   legacy_id: string | null;
   legacy_month: number | null;
   legacy_type: string | null;

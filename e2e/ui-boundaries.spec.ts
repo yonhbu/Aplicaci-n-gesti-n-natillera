@@ -63,6 +63,8 @@ test('malformed money and cutoff boundaries do not call preview',async({page})=>
   await d.getByLabel('Otros descuentos',{exact:true}).fill('0,01');await calculate(page);await expect(d.locator('.total-row')).toContainText('60.493,99');
 });
 test('future simulation and closing-day penalty are explicit',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-04T17:00:00Z'));
+  await page.route(api + '/rest/v1/rpc/fin_civil_today', route => route.fulfill({ json: '2026-12-04' }));
   await login(page);await settlements(page,'QA Neto positivo');await calculate(page,'2026-12-05');const d=page.getByRole('dialog');await expect(d).toContainText('fecha futura');await expect(d.getByRole('button',{name:'Confirmar cuenta final',exact:true})).toBeDisabled();
   await expect(d.locator('.breakdown .value-row').filter({hasText:'Multa por retiro'})).toContainText('0,00');
   await calculate(page,'2026-12-04');await expect(d.locator('.breakdown .value-row').filter({hasText:'Multa por retiro'})).toContainText('50.000,00');

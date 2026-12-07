@@ -42,6 +42,7 @@ async function openSettlement(page:Page){
   await page.getByRole('navigation',{name:'Secciones principales'}).getByRole('button',{name:'Más',exact:true}).click();
   await page.getByRole('navigation',{name:'Secciones de mas opciones'}).getByRole('button',{name:'Cuentas finales',exact:true}).click();
   await page.locator('[data-settlement-member="'+fixture.memberId+'"]').click();
+  await page.getByRole('dialog').getByLabel('Fecha de corte',{exact:true}).fill('2026-10-20');
 }
 
 async function bank(page:Page){

@@ -53,6 +53,7 @@ for(const width of[320,390,768,1280])test('bank summary and movement detail at '
 });
 test('cancel, validation, partial receipt, reload, overpayment, confirmation and exact cents',async({page},info)=>{
   await login(page);const before=await query(page);await openSettlement(page);
+  await page.getByRole('dialog').getByLabel('Fecha de corte',{exact:true}).fill('2026-10-20');
   await page.getByRole('button',{name:'Calcular',exact:true}).click();
   await expect(page.getByText('Esta cuenta final no puede confirmarse mientras tenga un faltante.')).toBeVisible();
   await expect(page.getByRole('button',{name:'Confirmar cuenta final',exact:true})).toBeDisabled();
@@ -75,6 +76,7 @@ test('cancel, validation, partial receipt, reload, overpayment, confirmation and
   await save.click();expect((await received).status()).toBe(200);
   await expect(page.getByText(/Falta completar.*57,28/)).toBeVisible();
   await page.reload();await expect(page.getByRole('heading',{name:'Cuentas finales de socios',exact:true})).toBeVisible();await openSettlement(page);
+  await page.getByRole('dialog').getByLabel('Fecha de corte',{exact:true}).fill('2026-10-20');
   await page.getByRole('button',{name:'Calcular',exact:true}).click();
   await expect(page.getByText(/Falta completar.*57,28/)).toBeVisible();
   await page.getByRole('button',{name:'Registrar pago para completar la cuenta final'}).click();

@@ -94,6 +94,8 @@ test('Administración: preview documentado, retiro sintético de 1.000 si está 
 });
 
 test('Previews de reparto: cortes 26 oct/5 dic, bloqueo antes del cierre y ninguna publicación', async ({ page }, info) => {
+  await page.clock.setFixedTime(new Date('2026-10-26T17:00:00Z'));
+  await page.route(api + '/rest/v1/rpc/fin_civil_today', route => route.fulfill({ json: '2026-10-26' }));
   await login(page); const before = await state(page); const writes: string[] = [];
   page.on('request', request => { if (/\/rpc\/(confirm_|pay_)/.test(request.url())) writes.push(request.url()); });
   await page.goto('/#/more/yield');

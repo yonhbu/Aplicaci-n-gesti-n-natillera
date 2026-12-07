@@ -2,9 +2,37 @@ import { supabase } from '../lib/supabase';
 import type { MemberCapitalCredit, PollaActivity, PollaContribution, PollaPrize } from '../lib/types';
 import { fetchAllPages } from './pagination';
 
+export class PollaReversalError extends Error {
+  constructor(message: string, readonly code: string, readonly uncertain: boolean, readonly evidence?: { operation_id?: string; cut_date?: string }) {
+    super(message);
+  }
+}
+
+function reversalError(error: { message: string; code: string; details: string | null }, status: number) {
+  let evidence;
+  if (error.details && ['P1221', 'P1222'].includes(error.code)) {
+    try { evidence = JSON.parse(error.details); } catch { /* Only structured dependency evidence is shown. */ }
+  }
+  const uncertain = !status || [408, 429, 500, 502, 503, 504].includes(status) || error.code.startsWith('08');
+  return new PollaReversalError(error.message, error.code || (status ? `HTTP_${status}` : 'NO_RESPONSE'), uncertain, evidence);
+}
+
 export async function reversePollaPrize(input: {prizeId:string;idempotencyKey:string;effectiveDate:string;reason:string}) {
-  const {error}=await supabase.rpc('reverse_polla_prize',{p_prize_id:input.prizeId,p_idempotency_key:input.idempotencyKey,p_effective_date:input.effectiveDate,p_reason:input.reason});
-  if(error)throw new Error(error.message);
+  const { data, error, status } = await supabase.rpc('reverse_polla_prize', {
+    p_prize_id: input.prizeId, p_idempotency_key: input.idempotencyKey,
+    p_effective_date: input.effectiveDate, p_reason: input.reason
+  }).abortSignal(AbortSignal.timeout(12000));
+  if (error) throw reversalError(error, status);
+  if (!data?.id) throw new PollaReversalError('Respuesta incompleta del reverso.', 'NO_RESPONSE', true);
+}
+
+export async function lookupPollaPrizeReversal(prizeId: string, key: string): Promise<'posted' | 'already_reversed' | 'conflict' | 'absent'> {
+  const { data, error, status } = await supabase.rpc('polla_prize_reversal_status', {
+    p_prize_id: prizeId, p_idempotency_key: key
+  }).abortSignal(AbortSignal.timeout(12000));
+  if (error) throw reversalError(error, status);
+  if (!['posted', 'already_reversed', 'conflict', 'absent'].includes(data)) throw new PollaReversalError('Respuesta incompleta de la consulta.', 'NO_RESPONSE', true);
+  return data;
 }
 export async function cancelPollaActivity(input: {activityId:string;idempotencyKey:string;reason:string}) {
   const {error}=await supabase.rpc('cancel_polla_activity',{p_activity_id:input.activityId,p_idempotency_key:input.idempotencyKey,p_reason:input.reason});

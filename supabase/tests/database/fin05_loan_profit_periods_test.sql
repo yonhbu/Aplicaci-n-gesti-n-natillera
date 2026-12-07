@@ -26,6 +26,15 @@ values
 set local role authenticated;
 set local request.jwt.claim.sub = '09500000-0000-0000-0000-000000000001';
 
+-- Synthetic opening cash for the disbursements exercised below.
+reset role;
+select public.create_b_operation(c.workspace_id, c.id, 'fin05-test-cash-opening-1', 'legacy_opening', c.starts_on,
+  'cycles', c.id, '{"source":"synthetic_cash_funding"}',
+  '[{"account":"cash","amount":1000000,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-1000000}]')
+from public.cycles c where c.id = '29500000-0000-0000-0000-000000000001';
+set local role authenticated;
+
+
 select public.register_savings_contribution('49500000-0000-0000-0000-000000000001', 'fin05-s1', 100000, '2026-02-05', 2026, 2, 'bank_transfer', 'manual');
 select public.register_savings_contribution('49500000-0000-0000-0000-000000000002', 'fin05-s2', 100000, '2026-02-05', 2026, 2, 'bank_transfer', 'manual');
 select public.register_savings_contribution('49500000-0000-0000-0000-000000000003', 'fin05-s3', 1000000, '2026-02-05', 2026, 2, 'bank_transfer', 'manual');
@@ -100,15 +109,16 @@ select lives_ok(
   $$ select public.confirm_loan_profit_periods('29500000-0000-0000-0000-000000000001', '2026-12-05', 'fin05-confirm', (select p->>'preview_hash' from fin05_preview)) $$,
   'confirma el reparto por periodos al cierre'
 );
+select public.create_bank_account('29500000-0000-0000-0000-000000000001', 'Banco FIN05', 'Banco TEST', null);
+select public.record_internal_liquidity_transfer('29500000-0000-0000-0000-000000000001', 'fin05-deposit-collections', '2026-12-05', 'cash', null, 'bank', (select id from public.bank_accounts where display_name = 'Banco FIN05'), 200000, 'recaudos de intereses depositados en banco');
 select throws_ok(
   $$ select public.pay_loan_profit_periods((select id from public.loan_profit_period_distributions where idempotency_key = 'fin05-confirm'), 'fin05-pay', '2026-12-05', 'cash', null, 'pago ficticio') $$,
   'P0001', null, 'rechaza el pago sin liquidez en efectivo'
 );
 select is((select count(*) from public.loan_profit_period_allocations where paid_operation_id is not null), 0::bigint,
   'el intento sin liquidez no deja pagos parciales');
--- El desembolso salio de efectivo y los ahorros tienen ubicacion pendiente.
+-- El desembolso salió de efectivo, los intereses están en banco y los ahorros tienen ubicación pendiente.
 -- Fondeo sintetico documentado: no altera la utilidad ni las asignaciones.
-select public.create_bank_account('29500000-0000-0000-0000-000000000001', 'Banco FIN05', 'Banco TEST', null);
 select public.record_bank_external_financing('29500000-0000-0000-0000-000000000001', (select id from public.bank_accounts where display_name = 'Banco FIN05'), 'fin05-funding', '2026-12-05', 1000000, 'financiacion sintetica para pagar utilidad');
 select public.record_internal_liquidity_transfer('29500000-0000-0000-0000-000000000001', 'fin05-cash-funding', '2026-12-05', 'bank', (select id from public.bank_accounts where display_name = 'Banco FIN05'), 'cash', null, 1000000, 'traslado ficticio para pagos');
 select lives_ok(

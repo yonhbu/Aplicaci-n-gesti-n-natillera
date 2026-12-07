@@ -62,6 +62,7 @@ test('future fixed-interest account displays the server prepayment quote and rem
   await expect(sheet.getByText('Primer interés contractual pendiente')).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Confirmar cuenta final' })).toBeDisabled();
   await expect(sheet.getByText(/Simulación de una fecha futura/)).toBeVisible();
+  await expect(sheet.getByText('Primero confirme el reparto de rendimientos Pibank del cierre.')).toBeVisible();
   await page.screenshot({ path: info.outputPath('simulacion-cuenta-final.png'), fullPage: true, animations: 'disabled' });
   expect(auditSql(`select count(*) from public.member_settlements where cycle_id = '${id('003')}';`)).toBe('0');
 });

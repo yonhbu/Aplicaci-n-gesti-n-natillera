@@ -1,4 +1,5 @@
 import { CopInput } from './CopInput';
+import { version as appVersion } from '../../app-version.json';
 import { PollaHistoricalRights } from './PollaHistoricalRights';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -59,7 +60,7 @@ import {
 } from '../data/blockC';
 import { exportNatilleraBackup } from '../data/recovery';
 import { listFinancialOperations, listLedgerEntries, reverseFinancialOperation } from '../data/finance';
-import { reversePollaPrize, cancelPollaActivity } from '../data/polla';
+import { reversePollaPrize, cancelPollaActivity, lookupPollaPrizeReversal, PollaReversalError } from '../data/polla';
 import { canReverseOperation } from '../domain/financialCorrections';
 import { confirmLoanDisbursement, confirmLoanPrepayment, createLoanContract, listLoanPayments, listLoanSchedules, listLoans, lookupLoanPaymentAttempt, quoteLegacyFinalInstallment, quoteLoanPayment, quoteLoanPrepayment, recordLoanPayment, type LegacyFinalInstallmentConflict, type LoanPrepaymentQuote } from '../data/loans';
 import { LoanPaymentError, loanPaymentError, reportLoanPaymentFailure } from '../lib/loanPaymentErrors';
@@ -565,6 +566,7 @@ export function App() {
               settlements={memberSettlements}
               intent={loanIntent}
               onIntentHandled={() => setLoanIntent(null)}
+              onRefresh={refreshAll}
               onSaved={async () => {
                 await refreshAll();
                 notifySuccess('Operación de préstamo confirmada.');
@@ -628,6 +630,8 @@ export function App() {
                 prizes={pollaPrizes}
                 activities={pollaActivities}
                 credits={capitalCredits}
+                operations={operations}
+                contributions={contributions}
                 onSaved={async () => {
                   await refreshAll();
                   notifySuccess('Cuenta final actualizada.');
@@ -738,24 +742,98 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 type CorrectionTarget={kind:'operation'|'prize'|'activity';id:string;label:string;date?:string};
-const CorrectionContext=createContext<{operations:FinancialOperation[];open:(target:CorrectionTarget)=>void}|null>(null);
+const CorrectionContext=createContext<{operations:FinancialOperation[];reversedPrizes:ReadonlySet<string>;open:(target:CorrectionTarget)=>void}|null>(null);
 export function FinancialCorrections({operations,onSaved,onError,children}:{operations:FinancialOperation[];onSaved:()=>Promise<void>;onError:(e:unknown)=>void;children:React.ReactNode}) {
   const [target,setTarget]=useState<CorrectionTarget|null>(null),[reason,setReason]=useState('Error de registro'),[date,setDate]=useState(todayCivilDate()),[pending,setPending]=useState(false),[error,setError]=useState('');
+  const [reversedPrizes,setReversedPrizes]=useState<ReadonlySet<string>>(new Set());
+  const [prizeNotice,setPrizeNotice]=useState('');
+  const prizeInFlight=useRef(false);
   const today=useServerCivilToday();
-  function open(next:CorrectionTarget){setTarget(next);setDate(today);setReason('Error de registro');setError('');}
+  const pendingPrize=target?.kind==='prize' ? readPendingFinancialOperation(`correction:prize:${target.id}`) : null;
+  function open(next:CorrectionTarget){
+    setTarget(next);setDate(today);setReason('Error de registro');setError('');setPrizeNotice('');
+    const stored=next.kind==='prize' ? readPendingFinancialOperation(`correction:prize:${next.id}`) : null;
+    if (stored) {
+      try {
+        const original=JSON.parse(stored.canonicalPayload) as { date: string; reason: string };
+        setDate(original.date);setReason(original.reason);
+        setError('Resultado de la anulación pendiente de verificar.');
+      } catch { setError('No se pudo recuperar la solicitud original. Verifica su referencia.'); }
+    }
+  }
+
+  async function processPrize(current:CorrectionTarget, verifyOnly=false){
+    if(prizeInFlight.current)return;
+    prizeInFlight.current=true;
+    setPending(true);
+    setError('');
+    const scope=`correction:prize:${current.id}`;
+    let attempt=readPendingFinancialOperation(scope);
+    const recovering=Boolean(attempt);
+    let checked=!attempt;
+    try {
+      if(attempt){
+        const status=await lookupPollaPrizeReversal(current.id,attempt.idempotencyKey);
+        checked=true;
+        if(status==='posted'||status==='already_reversed'){
+          completePrize(current.id,scope);
+          return;
+        }
+        if(status==='conflict'||verifyOnly){
+          setError(status==='conflict' ? 'La referencia pertenece a otra operación. Solicita conciliación.' : 'El servidor aún no registra la anulación. Puedes reintentar con la misma referencia.');
+          return;
+        }
+      }
+      if(verifyOnly)return;
+      attempt=getOrCreatePendingFinancialOperation(scope,{target:current.id,kind:'prize',date,reason:reason.trim()},makeIdempotencyKey);
+      await reversePollaPrize({prizeId:current.id,effectiveDate:date,reason:reason.trim(),idempotencyKey:attempt.idempotencyKey});
+      completePrize(current.id,scope);
+    } catch (failure) {
+      const rpc=failure instanceof PollaReversalError?failure:null;
+      if (attempt && (!checked || rpc?.uncertain || isAmbiguousOperationError(failure))) {
+        writePendingFinancialOperation({...attempt,status:'uncertain'});
+        const message=checked?'Resultado de la anulación pendiente de verificar.':'No se pudo consultar el estado del reverso. Conserva el intento original.';
+        setError(`${message} Referencia ${attempt.idempotencyKey}.`);
+      } else {
+        if(attempt&&!recovering)clearPendingFinancialOperation(scope);
+        const dependency=rpc?.evidence;
+        const reference=typeof dependency?.operation_id==='string'&&/^[0-9a-f-]{36}$/i.test(dependency.operation_id)?` Operación ${dependency.operation_id}.`:'';
+        const cut=typeof dependency?.cut_date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(dependency.cut_date)?` Corte ${formatShortDate(dependency.cut_date)}.`:'';
+        const message=rpc?.code==='P1221'?'El premio tiene una liquidación dependiente o una entrega por conciliar. Revisa el comprobante con administración.'
+          :rpc?.code==='P1222'?'La comisión requiere conciliación. Revisa el retiro de administración.'
+          :rpc?.code==='42501'?'Tu sesión no tiene permiso para anular este premio.':userSafeError(failure);
+        setError(message+cut+reference);
+      }
+      if(attempt)console.warn('natillera.prize-reversal',{code:rpc?.code??'NO_RESPONSE',reference:attempt.idempotencyKey});
+    } finally {
+      prizeInFlight.current=false;
+      setPending(false);
+    }
+  }
+
+  function completePrize(id:string,scope:string){
+    clearPendingFinancialOperation(scope);
+    setReversedPrizes(previous=>new Set([...previous,id]));
+    setTarget(null);
+    setPrizeNotice('Anulación confirmada.');
+    void onSaved().catch(()=>setPrizeNotice('Anulación confirmada. Actualiza la pantalla para consultar los saldos.'));
+  }
+
   async function confirm(){
     if(!target||pending||!reason.trim()||!date||date>today||target.date&&date<target.date)return;
     const current=target;
+    if(current.kind==='prize'){await processPrize(current);return;}
     await runPendingFinancialAction({scope:`correction:${current.kind}:${current.id}`,payload:{target:current.id,kind:current.kind,date,reason:reason.trim()},setPending,
       onSaved:async()=>{await onSaved();setTarget(null);},onError:e=>{setError(userSafeError(e));onError(e);},
-      action:idempotencyKey=>current.kind==='prize'?reversePollaPrize({prizeId:current.id,effectiveDate:date,reason:reason.trim(),idempotencyKey}):current.kind==='activity'?cancelPollaActivity({activityId:current.id,reason:reason.trim(),idempotencyKey}):reverseFinancialOperation({operationId:current.id,effectiveDate:date,reason:reason.trim(),idempotencyKey})});
+      action:idempotencyKey=>current.kind==='activity'?cancelPollaActivity({activityId:current.id,reason:reason.trim(),idempotencyKey}):reverseFinancialOperation({operationId:current.id,effectiveDate:date,reason:reason.trim(),idempotencyKey})});
   }
-  return <CorrectionContext.Provider value={{operations,open}}>{children}{target?<Sheet title={target.kind==='activity'?'Cancelar polla':'Anular registro'} onClose={()=>setTarget(null)} closeDisabled={pending}><div className="sheet-form">
+  return <CorrectionContext.Provider value={{operations,reversedPrizes,open}}>{children}{prizeNotice?<p role="status" className="field-hint">{prizeNotice}</p>:null}{target?<Sheet title={target.kind==='activity'?'Cancelar polla':'Anular registro'} onClose={()=>setTarget(null)} closeDisabled={pending}><div className="sheet-form">
     <p className="sheet-sub">{target.label}</p><p>{target.kind==='prize'?'Se desharán el premio, su abono al capital o entrega y su comisión en una sola operación. Los aportes de la polla se conservan.':target.kind==='activity'?'La polla dejará de aparecer. Primero deben estar anulados sus premios y aportes.':'Se deshará este registro y se actualizarán los saldos y el estado correspondiente.'}</p>
     {error?<InlineNotice tone="danger">{error}</InlineNotice>:null}
-    {target.kind!=='activity'?<label>Fecha de la anulación<input type="date" min={target.date} max={today} value={date} onChange={e=>setDate(e.target.value)} disabled={pending}/></label>:null}
-    <label>Motivo<input value={reason} onChange={e=>setReason(e.target.value)} disabled={pending}/></label>
-    <Button type="button" onClick={()=>void confirm()} disabled={pending||!reason.trim()||!date||date>today||!!target.date&&date<target.date}>{pending?'Anulando...':target.kind==='activity'?'Confirmar cancelación':'Confirmar anulación'}</Button>
+    {target.kind!=='activity'?<label>Fecha de la anulación<input type="date" min={target.date} max={today} value={date} onChange={e=>setDate(e.target.value)} disabled={pending||!!pendingPrize}/></label>:null}
+    <label>Motivo<input value={reason} onChange={e=>setReason(e.target.value)} disabled={pending||!!pendingPrize}/></label>
+    {pendingPrize?<Button type="button" variant="quiet" onClick={()=>void processPrize(target,true)} disabled={pending}>Verificar anulación</Button>:null}
+    <Button type="button" onClick={()=>void confirm()} disabled={pending||!reason.trim()||!date||date>today||!!target.date&&date<target.date}>{pending?'Anulando...':pendingPrize?'Reintentar anulación original':target.kind==='activity'?'Confirmar cancelación':'Confirmar anulación'}</Button>
   </div></Sheet>:null}</CorrectionContext.Provider>;
 }
 export function UndoOperationButton({operationId,sourceId,label='Anular'}:{operationId?:string;sourceId?:string;label?:string}) {
@@ -766,7 +844,7 @@ export function UndoOperationButton({operationId,sourceId,label='Anular'}:{opera
 }
 export function UndoPollaButton({target}:{target:CorrectionTarget}) {
   const context=useContext(CorrectionContext);
-  return context?<button type="button" className="link-button correction-button" onClick={()=>context.open(target)}>{target.kind==='activity'?'Cancelar polla':'Anular premio'}</button>:null;
+  return context&&!context.reversedPrizes.has(target.id)?<button type="button" className="link-button correction-button" onClick={()=>context.open(target)}>{target.kind==='activity'?'Cancelar polla':'Anular premio'}</button>:null;
 }
 
 function TopBar({ email, cycle, onLogout }: { email: string; cycle?: Cycle | null; onLogout: () => void }) {
@@ -777,7 +855,7 @@ function TopBar({ email, cycle, onLogout }: { email: string; cycle?: Cycle | nul
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false"><path d="M5 19c0-8 4-13 14-14 0 9-4 14-12 14" /><path d="M5 19c3-5 6-8 10-10" /></svg>
         </span>
         <span className="topbar-brand-text">
-          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión 12.1</span>
+          <strong>{cycle ? cycle.name : 'Natillera Manager'}</strong><span>Versión {appVersion}</span>
           {cycle ? <span>Ciclo {formatCycleRange(cycle)}</span> : null}
         </span>
       </div>
@@ -1004,7 +1082,7 @@ function LoginPanel({ onAuthenticated }: { onAuthenticated: () => Promise<void> 
     <main className="login">
       <Panel className="login-panel">
         <p className="eyebrow">Acceso privado</p>
-        <h1>Natillera Manager</h1><p>Versión 12.1</p>
+        <h1>Natillera Manager</h1><p>Versión {appVersion}</p>
         <form onSubmit={submit}>
           <Field label="Correo autorizado">
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required disabled={pending || sent} />
@@ -2723,6 +2801,7 @@ export function LoansPanel({
   settlements = [],
   intent,
   onIntentHandled,
+  onRefresh,
   onSaved,
   onError
 }: {
@@ -2737,6 +2816,7 @@ export function LoansPanel({
   settlements?: MemberSettlement[];
   intent: LoanIntent | null;
   onIntentHandled: () => void;
+  onRefresh?: () => Promise<void>;
   onSaved: () => Promise<void>;
   onError: (error: unknown) => void;
 }) {
@@ -2777,14 +2857,17 @@ export function LoansPanel({
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [payMode, setPayMode] = useState<PayMode>('cuota');
   const [showPaidInstallments, setShowPaidInstallments] = useState(false);
-  const [disburseTarget, setDisburseTarget] = useState<{ loanId: string; date: string } | null>(null);
+  const [disburseTarget, setDisburseTarget] = useState<{ loanId: string; date: string; origin: MoneySheetLocation } | null>(null);
+  const pendingDisbursement = disburseTarget ? readPendingFinancialOperation(`loan:disburse:${cycle.id}:${disburseTarget.loanId}`) : null;
 
   const today = todayCivilDate();
   const financialCut = useFinancialCut();
-  const cut = financialCut.cutDate || today;
+  const reportCut = financialCut.cutDate || today;
   const serverToday = useServerCivilToday();
   const latestCut = serverToday < cycle.closes_on ? serverToday : cycle.closes_on;
-  const historicalCut = cut < latestCut;
+  const historicalCut = reportCut < latestCut;
+  // The reporting cutoff can precede operational receipts while the cycle is active.
+  const cut = !historicalCut && cycle.status === 'active' && reportCut < serverToday ? serverToday : reportCut;
   const historicalMessage = 'Consulta histórica: cambia la fecha de corte al último día disponible para registrar pagos o desembolsos.';
   const loanRows = useMemo(() => buildLoanRows(loans, payments, schedules, cut, operations), [loans, payments, schedules, cut, operations]);
   const described = loanRows.map((row) => ({ row, info: describeLoan(row, cut) }));
@@ -2965,6 +3048,7 @@ export function LoansPanel({
   function openPayment(mode: PayMode, row: LoanRow | undefined = selectedRow) {
     if (pending) return;
     if (historicalCut) { setLoanError(historicalMessage); return; }
+    if (row?.loan.status !== 'active') return;
     setPaymentOpen(true);
     setPaymentNote('');
     const attempt = row ? readPendingFinancialOperation(`loan:${mode === 'total' ? 'prepayment' : 'payment'}:${cycle.id}:${row.loan.id}`) : null;
@@ -3063,14 +3147,25 @@ export function LoansPanel({
   function openDisburse(loan: LoanContract) {
     if (historicalCut) { setLoanError(historicalMessage); return; }
     setLoanError('');
-    setDisburseTarget({ loanId: loan.id, date: loan.start_date || todayCivilDate() });
+    const attempt = readPendingFinancialOperation(`loan:disburse:${cycle.id}:${loan.id}`);
+    let saved: { disbursementDate?: string; bankAccountId?: string } = {};
+    if (attempt) {
+      try { saved = JSON.parse(attempt.canonicalPayload); }
+      catch { setLoanError('Revisa la referencia del desembolso pendiente.'); return; }
+    }
+    setDisburseTarget({
+      loanId: loan.id, date: saved.disbursementDate || loan.start_date || todayCivilDate(),
+      origin: { location: saved.bankAccountId ? 'bank' : 'cash', bankAccountId: saved.bankAccountId ?? '' }
+    });
   }
 
-  async function disburseLoan(loanId: string, disbursementDate: string) {
+  async function disburseLoan({ loanId, date: disbursementDate, origin }: NonNullable<typeof disburseTarget>) {
     if (historicalCut) { setLoanError(historicalMessage); return; }
+    if (origin.location === 'bank' && !origin.bankAccountId) return;
+    const bankAccountId = origin.location === 'bank' ? origin.bankAccountId : undefined;
     await runPendingFinancialAction({
       scope: `loan:disburse:${cycle.id}:${loanId}`,
-      payload: { loanId, disbursementDate },
+      payload: { loanId, disbursementDate, ...(bankAccountId ? { bankAccountId } : {}) },
       setPending,
       onSaved: async () => {
         setDisburseTarget(null);
@@ -3080,7 +3175,7 @@ export function LoansPanel({
         setLoanError(userSafeError(error));
         onError(error);
       },
-      action: (idempotencyKey) => confirmLoanDisbursement(loanId, disbursementDate, idempotencyKey)
+      action: (idempotencyKey) => confirmLoanDisbursement(loanId, disbursementDate, idempotencyKey, bankAccountId)
     });
   }
 
@@ -3159,6 +3254,11 @@ export function LoansPanel({
           // transaction, so it can still be looked up without allocating a new key.
           if (!recovering) clearPendingFinancialOperation(scope);
           setLoanError(reportLoanPaymentFailure(failure, attempt.idempotencyKey));
+          if (failure.failure === 'state') {
+            setPaymentOpen(false);
+            setPrepaymentQuote(null);
+            await onRefresh?.().catch(onError);
+          }
         }
         return;
       }
@@ -3251,6 +3351,7 @@ export function LoansPanel({
   );
   return (
     <section className="loans-page" aria-labelledby="prestamos-titulo">
+      {cut!==reportCut?<p className="field-hint">Estado operativo al {formatShortDate(cut)}. El corte de informes es {formatShortDate(reportCut)}.</p>:null}
       <div className="page-heading">
         <div className="page-heading-copy">
           <h2 id="prestamos-titulo">Préstamos</h2>
@@ -3367,7 +3468,7 @@ export function LoansPanel({
           {selectedRow.loan.status === 'draft' ? (
             <div className="next-payment">
               <span className="next-label">Falta desembolsar</span>
-              <p className="muted">Al desembolsar salen {formatCop(selectedRow.loan.principal)} de caja. Confirmarás la fecha antes de guardar.</p>
+              <p className="muted">Al desembolsar salen {formatCop(selectedRow.loan.principal)}. Indica su origen y fecha.</p>
               {historicalCut ? <p className="field-hint">{historicalMessage}</p> : null}
               <Button type="button" onClick={() => openDisburse(selectedRow.loan)} disabled={pending || historicalCut}>Desembolsar</Button>
             </div>
@@ -3546,16 +3647,17 @@ export function LoansPanel({
       ) : null}
 
       {disburseTarget ? (
-        <Sheet title="Desembolsar préstamo" onClose={() => setDisburseTarget(null)}>
+        <Sheet title="Desembolsar préstamo" closeDisabled={pending} onClose={() => setDisburseTarget(null)}>
           <div className="sheet-form">
             {(() => {
               const target = loanRows.find((row) => row.loan.id === disburseTarget.loanId);
-              return target ? <p className="sheet-sub">{target.borrower} · salen {formatCop(target.loan.principal)} de caja</p> : null;
+              return target ? <p className="sheet-sub">{target.borrower} · salen {formatCop(target.loan.principal)}</p> : null;
             })()}
             {loanError ? <InlineNotice tone="danger">{loanError}</InlineNotice> : null}
-            <label>Fecha del desembolso<input type="date" value={disburseTarget.date} onChange={(event) => setDisburseTarget({ ...disburseTarget, date: event.target.value })} disabled={pending} required /></label>
+            <label>Fecha del desembolso<input type="date" value={disburseTarget.date} onChange={(event) => setDisburseTarget({ ...disburseTarget, date: event.target.value })} disabled={pending || !!pendingDisbursement} required /></label>
             <small className="field-hint">Es el día en que el dinero salió de verdad. Desde ahí corre el cronograma.</small>
-            <Button type="button" disabled={pending || !disburseTarget.date} onClick={() => void disburseLoan(disburseTarget.loanId, disburseTarget.date)}>{pending ? 'Guardando...' : 'Confirmar desembolso'}</Button>
+            <LocationPicker label="Origen del desembolso" value={disburseTarget.origin} onChange={origin => setDisburseTarget({ ...disburseTarget, origin })} bankAccounts={bankAccounts} disabled={pending || !!pendingDisbursement} />
+            <Button type="button" disabled={pending || !disburseTarget.date || (disburseTarget.origin.location === 'bank' && !disburseTarget.origin.bankAccountId)} onClick={() => void disburseLoan(disburseTarget)}>{pending ? 'Guardando...' : 'Confirmar desembolso'}</Button>
           </div>
         </Sheet>
       ) : null}
@@ -3897,13 +3999,14 @@ export function PollaPanel({
     const winner = membersById.get(prize.winner_cycle_member_id)?.member?.display_name ?? 'Ganador';
     const prizeActivity = activitiesById.get(prize.activity_id);
     const label = prize.game?.game_type || prize.legacy_game || (prizeActivity ? pollaDisplayName(prizeActivity.name, prizeActivity.period_month) : 'Polla');
-    const gameDate = prize.game?.played_on ?? prize.awarded_at;
+    const gameDate = prize.game?.played_on;
     return (
       <li key={prize.id} className="prize-row" data-prize-row={prize.id}>
         <Avatar name={winner} />
         <div className="row-main">
           <strong>{winner}</strong>
-          <span className="row-sub">{label} · {gameDate ? formatShortDate(gameDate) : 'Fecha sin verificar'}</span>
+          <span className="row-sub">{label} · {gameDate ? `Juego registrado el ${formatShortDate(gameDate)}` : 'Fecha de juego sin verificar'}</span>
+          <span className="row-sub">{prize.awarded_at ? `Premio reconocido el ${formatShortDate(prize.awarded_at)}` : 'Reconocimiento sin fecha verificada'}{prize.created_at ? ` · Ingresado al sistema el ${formatShortDate(todayCivilDate(new Date(prize.created_at)))}` : ''}</span>
           <span className="row-sub">Bruto {formatPollaMoney(prize.gross_amount)} · comisión {formatPollaMoney(prize.admin_commission)} · neto {formatPollaMoney(prize.net_amount)}</span>
         </div>
         {prize.status !== 'pending_payment'
@@ -4822,6 +4925,8 @@ function SettlementPanel({
   prizes,
   activities,
   credits,
+  operations,
+  contributions,
   onBack,
   onSaved,
   onError
@@ -4834,6 +4939,8 @@ function SettlementPanel({
   prizes: PollaPrize[];
   activities: PollaActivity[];
   credits: MemberCapitalCredit[];
+  operations: FinancialOperation[];
+  contributions: SavingsContribution[];
   onBack?: () => void;
   onSaved: () => Promise<void>;
   onError: (error: unknown) => void;
@@ -4929,7 +5036,7 @@ function SettlementPanel({
   }
 
   async function confirm() {
-    if (!preview || pending || dateError || moneyError || preview.loan_quote_blockers?.length || new Decimal(preview.net).isNegative() || cutDate > serverToday || preview.cut_date !== cutDate || preview.cycle_member_id !== selectedId) return;
+    if (!preview || pending || dateError || moneyError || preview.close_order_blocker || preview.loan_quote_blockers?.length || new Decimal(preview.net).isNegative() || cutDate > serverToday || preview.cut_date !== cutDate || preview.cycle_member_id !== selectedId) return;
     let payload: ReturnType<typeof inputs> & { previewHash: string };
     try {
       payload = { ...inputs(), previewHash: preview.preview_hash };
@@ -5052,7 +5159,7 @@ function SettlementPanel({
 
             {displayed ? <>
               <p className="settlement-cut-label">{snapshot ? 'Cálculo confirmado' : 'Cálculo al corte'} · {formatShortDate(displayed.cut_date ?? cutDate)}</p>
-              <SettlementDetails snapshot={displayed} loans={loans} prizes={prizes} activities={activities} credits={credits} memberId={selectedId} cutDate={displayed.cut_date ?? cutDate} />
+              <SettlementDetails snapshot={displayed} loans={loans} prizes={prizes} activities={activities} credits={credits} operations={operations} contributions={contributions} memberId={selectedId} cutDate={displayed.cut_date ?? cutDate} />
             </> : null}
 
             {preview && step <= 1 ? (
@@ -5062,7 +5169,8 @@ function SettlementPanel({
                   : negativeNet ? <><InlineNotice tone="danger">Esta cuenta final no puede confirmarse mientras tenga un faltante.</InlineNotice><CompletionReceipt key={selectedId + ':' + cutDate + ':' + preview.preview_hash} preview={preview} inputs={inputs()} accounts={bankAccounts} today={serverToday} onBusy={setCompletionPending} onSaved={async () => { await onSaved(); await calculate(); }} /></> : <p className="muted">{new Decimal(preview.completion_received ?? 0).gt(0) ? 'Saldo a favor del socio' : 'Transferencia redondeada'}: {formatCop(preview.transfer_amount, 2)}</p>}
                 {futureCut ? <InlineNotice tone="warning">Simulación de una fecha futura. Solo puedes confirmar un corte hasta hoy.</InlineNotice> : null}
                 {preview.loan_profit_frozen ? <InlineNotice tone="neutral">Ganancia de préstamos de los socios hasta este corte: {formatCop(preview.loan_profit_frozen)}. Queda congelada y se paga en el reparto del cierre.</InlineNotice> : null}
-                <Button type="button" onClick={() => void confirm()} disabled={pending || negativeNet || futureCut || loanBlockers.length > 0 || !!dateError || !!moneyError}>{operationPending ? 'Guardando...' : 'Confirmar cuenta final'}</Button>
+                {preview.close_order_blocker?<InlineNotice tone="danger">{preview.close_order_blocker}</InlineNotice>:null}
+                <Button type="button" onClick={() => void confirm()} disabled={pending || negativeNet || futureCut || !!preview.close_order_blocker || loanBlockers.length > 0 || !!dateError || !!moneyError}>{operationPending ? 'Guardando...' : 'Confirmar cuenta final'}</Button>
               </>
             ) : null}
 
