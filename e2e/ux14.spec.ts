@@ -113,6 +113,8 @@ for (const width of [320,375,390,768,1024,1440]) test('inventory and invariants 
 
 for (const width of [320, 375, 390, 1440]) test('directory, back, focus, deep link and dates at '+width, async ({page}) => {
   test.skip(before);
+  await page.clock.setFixedTime(new Date('2026-10-26T17:00:00Z'));
+  await page.route(api + '/rest/v1/rpc/fin_civil_today', route => route.fulfill({ json: '2026-10-26' }));
   await page.setViewportSize({width, height:900}); await login(page);
   const model = await invariants(page);
   if (width === 320) await startAuditTrace(page);
