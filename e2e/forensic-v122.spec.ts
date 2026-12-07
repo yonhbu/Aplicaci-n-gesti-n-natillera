@@ -17,6 +17,7 @@ test('shows the current loan closure, disburses from bank, and recovers a commit
     .replace('create extension if not exists pgtap with schema extensions;', '')
     .replace('select no_plan();', '');
   auditSql(fixture + [
+    "select public.record_bank_external_financing(" + cycle + ",(select id from public.bank_accounts where display_name='Synthetic V12.2 bank'),'synthetic-v122-bank-extra','2026-11-01',100000,'Synthetic bank funding');",
     "select public.record_internal_liquidity_transfer(" + cycle + ",'synthetic-v122-cash','2026-11-01','bank',(select id from public.bank_accounts where display_name='Synthetic V12.2 bank'),'cash',null,380000,'Synthetic funding');",
     "select public.confirm_loan_disbursement((public.create_loan_contract(" + cycle + ",'synthetic-v122-loan',null,'External synthetic borrower',null,380000,'amortized','MONTHLY_FIXED',0,1,'2026-11-01')).id,'synthetic-v122-disburse','2026-11-01');",
     "select public.record_loan_payment((select id from public.loan_contracts where idempotency_key='synthetic-v122-loan'),'synthetic-v122-closing-payment','2026-12-07',380000,380000,0,'regular');",

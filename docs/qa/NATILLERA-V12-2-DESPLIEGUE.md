@@ -5,7 +5,7 @@
 ## Verificaciones completadas
 
 - Se identificó el commit publicado de V12.1, el proyecto vinculado, el manifiesto y la migración base que realmente está instalada.
-- Se restauró un respaldo lógico en PostgreSQL aislado con los esquemas de negocio, la identidad y los metadatos imprescindibles del esquema. El ensayo de 20261207000100 no modificó las diez tablas financieras comparadas. El respaldo y la prueba de recuperación quedan fuera de Git.
+- Se descifró y restauró un respaldo lógico en PostgreSQL aislado con los esquemas de negocio, la identidad y los metadatos imprescindibles del esquema. El ensayo de la migración 20261207000100, incluido el nuevo desembolso, conservó las huellas de las diez tablas financieras comparadas. El respaldo y la prueba de recuperación quedan fuera de Git.
 - Los cambios de SQL son incrementales. El marcador de esquema exige 20261207000100 para publicar V12.2. Las operaciones de regularización están fuera de la migración.
 - La compilación de previews se detiene si el entorno apunta al proyecto Supabase productivo. Los recorridos que escriben permanecen en TEST.
 

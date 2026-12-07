@@ -16,5 +16,5 @@
 
 - TEST usa exclusivamente PostgreSQL 55422, API 55421 y navegador 5198. La suite SQL pasa 31 archivos y 863 aserciones. Incluye cierres, intereses 10/90, RLS, reversos, fondeo, cálculo de premio y cierre de cuentas con tres créditos.
 - La prueba de transición cierra un ciclo exclusivamente sintético, verifica el rechazo de nuevas mutaciones sobre él e inicia un ciclo independiente. El primer recibo de 2027 se divide entre dos obligaciones con una sola entrada de caja.
-- El E2E de préstamos y reversos pasó en escritorio y móvil. La colección completa se ejecuta en CI del PR.
+- El E2E de préstamos, desembolso bancario y reversos comprueba la cuenta elegida y el débito único en el ledger. La colección completa se ejecuta en escritorio y móvil en CI del PR.
 - La restauración aislada reproduce el esquema base, aplica la migración incremental como el rol de despliegue y compara las huellas de diez tablas. Las consultas de prueba verifican la cotización con los datos restaurados sin confirmar ninguna operación real.
