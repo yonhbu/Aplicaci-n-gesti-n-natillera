@@ -15,7 +15,7 @@ returns void language plpgsql as $$
 declare
   ws uuid; cy uuid; mem uuid; cm uuid; i integer;
 begin
-  insert into public.workspaces(name) values('Profit cutoff ' || p_name) returning id into ws;
+  insert into public.workspaces(name) values('Profit cutoff ' || p_name || ' ' || auth.uid()) returning id into ws;
   insert into public.workspace_users(workspace_id,user_id,role) values(ws,auth.uid(),'admin');
   insert into public.cycles(workspace_id,year,name,starts_on,closes_on,status,settlement_rules_version)
   values(ws,2026,p_name,'2026-01-01','2026-12-05','active','fin03-2026') returning id into cy;
