@@ -23,6 +23,26 @@ export function validCutDate(value: string, start: string, end: string) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+/** A backdated location reduces every later balance of the same ledger account. */
+export function unknownLiquidityLimitAt(operations: FinancialOperation[], entries: LedgerEntry[], date: string) {
+  const dates = new Map(operations.map(operation => [operation.id, operation.effective_date]));
+  const laterMovements = new Map<string, Decimal>();
+  let balance = new Decimal(0);
+  for (const entry of entries) {
+    if (entry.account !== 'cash' || entry.liquidity_location !== 'unknown') continue;
+    const effectiveDate = dates.get(entry.operation_id);
+    if (!effectiveDate) continue;
+    if (effectiveDate <= date) balance = balance.plus(entry.amount);
+    else laterMovements.set(effectiveDate, (laterMovements.get(effectiveDate) ?? new Decimal(0)).plus(entry.amount));
+  }
+  let minimum = balance;
+  for (const effectiveDate of [...laterMovements.keys()].sort()) {
+    balance = balance.plus(laterMovements.get(effectiveDate)!);
+    minimum = Decimal.min(minimum, balance);
+  }
+  return Decimal.max(minimum, 0);
+}
+
 /** Descriptive original principal, including fully paid consolidated contracts with no opening receivable. Never added to cash. */
 export function originalPrincipalAtCut(loans: LoanContract[], operations: FinancialOperation[], cutDate: string) {
   return loans.reduce((sum, loan) => {
