@@ -47,6 +47,7 @@ jobs:
       - run: npm run test:infra:start
       - run: npm run test:infra:reset
       - run: npm run test:rls
+      - run: node scripts/test-loan-profit-concurrency.mjs
       - name: Derechos históricos y matriz contable Polla TEST
         run: |
           node scripts/test-polla-history.mjs
