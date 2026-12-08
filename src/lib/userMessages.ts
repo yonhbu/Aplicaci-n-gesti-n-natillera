@@ -25,6 +25,7 @@ export function userSafeError(error: unknown): string {
     if (error.message === 'La cotizacion cambio. Vuelva a calcular antes de confirmar el prepago.') return 'La cotización cambió. Vuelve a calcular antes de confirmar el prepago.';
     if (error.message === 'El retiro supera el saldo libre despues de reservar el 12 % EA hasta el cierre.') return 'El retiro supera el saldo libre después de reservar el 12 % EA hasta el cierre.';
     if (error.message === 'No hay liquidez suficiente en el origen seleccionado.') return 'No hay dinero suficiente en la cuenta o el efectivo seleccionados.';
+    if (error.message === 'El monto supera el dinero sin ubicar a esa fecha.') return 'El saldo sin ubicar cambió para esa fecha. Actualiza Banco y caja y revisa el monto antes de confirmar.';
     if (error.message === 'La ubicacion de desembolso no tiene fondos suficientes.') return 'El saldo del origen seleccionado no cubre el desembolso en esa fecha.';
     if (error.message === 'El pago excede las cuotas exigibles. Los abonos extraordinarios requieren definir reduccion de plazo o cuota.') {
       return 'El pago supera las cuotas exigibles. El excedente requiere definir si reduce el plazo o la cuota.';

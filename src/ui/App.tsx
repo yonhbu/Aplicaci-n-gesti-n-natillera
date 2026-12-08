@@ -87,7 +87,7 @@ import { MemberDirectory, MemberKpis } from './MemberDirectory';
 import { Avatar, QuickIcon, FinancialMetricCard, OverviewLoading, initials } from './OverviewPrimitives';
 import { FinancialCut, FinancialCutField, FinancialCutPicker, useFinancialCut } from './FinancialCut';
 import { MoneyReconstruction } from './MoneyReconstruction';
-import { originalPrincipalAtCut, reconstructMoney } from '../domain/financialReconstruction';
+import { originalPrincipalAtCut, reconstructMoney, unknownLiquidityLimitAt, validCutDate } from '../domain/financialReconstruction';
 import { bankPosition } from '../domain/bankPosition';
 import { loanPosition, loanSchedulesAtCut } from '../domain/loanPosition';
 import { BankPositionCard, BankInterestHistory } from './BankPositionCard';
@@ -4250,7 +4250,7 @@ function StepList({ steps }: { steps: { label: string; detail: string; state: 'd
 
 type BankSheet = 'account' | 'opening' | 'financing' | 'interest' | 'fee' | 'transfer' | 'reconcile' | 'locate' | null;
 
-function BankPanel({
+export function BankPanel({
   cycle,
   bankAccounts,
   reconciliations,
@@ -4268,6 +4268,7 @@ function BankPanel({
   onError: (error: unknown) => void;
 }) {
   const { cutDate } = useFinancialCut();
+  const serverToday = useServerCivilToday();
   const [sheet, setSheet] = useState<BankSheet>(null);
   const [bankAccountId, setBankAccountId] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -4293,6 +4294,17 @@ function BankPanel({
     return { byBank: position.banks, physicalCash: position.physicalCash, unknownCash: position.unknown };
   };
   const balances = useMemo(() => balancesAt(cutDate), [ledgerEntries, operations, cutDate]);
+  const currentLocationLimit = useMemo(() => unknownLiquidityLimitAt(operations, ledgerEntries, serverToday), [operations, ledgerEntries, serverToday]);
+  const locationDateValid = validCutDate(effectiveDate, cycle.starts_on, serverToday);
+  const locationLimit = useMemo(() => effectiveDate === serverToday ? currentLocationLimit : unknownLiquidityLimitAt(operations, ledgerEntries, effectiveDate),
+    [currentLocationLimit, effectiveDate, ledgerEntries, operations, serverToday]);
+  let locationAmount: Decimal | null = null;
+  if (sheet === 'locate' && amount) {
+    try { locationAmount = parseCop(amount, 'monto'); } catch { /* CopInput reports the invalid amount. */ }
+  }
+  const locationExceedsLimit = locationDateValid && !!locationAmount?.gt(locationLimit);
+  const locationCanSubmit = locationDateValid && !!locationAmount?.gt(0) && !locationExceedsLimit
+    && (locateTo.location === 'cash' || !!locateTo.bankAccountId);
   const bankTotal = Array.from(balances.byBank.values()).reduce((sum, value) => sum.plus(value), new Decimal(0));
   const accountReconciliations = reconciliations
     .filter((item) => item.bank_account_id === selectedBank)
@@ -4309,7 +4321,7 @@ function BankPanel({
 
   function open(next: BankSheet) {
     setSheetError('');
-    setEffectiveDate(todayCivilDate());
+    setEffectiveDate(next === 'locate' ? serverToday : todayCivilDate());
     setAmount('');
     setReference('');
     setInterestWithholding('0');
@@ -4320,7 +4332,7 @@ function BankPanel({
       setOpeningDate(lastReconciliation?.opening_date ?? cycle.starts_on);
     }
     if (next === 'locate') {
-      setAmount(formatCopInput(balances.unknownCash));
+      setAmount(formatCopInput(currentLocationLimit));
       setLocateTo({ location: bankAccounts.length ? 'bank' : 'cash', bankAccountId: selectedBank });
     }
     setSheet(next);
@@ -4397,7 +4409,7 @@ function BankPanel({
         <div className="hero-chips">
           <span>Bancos {formatCop(bankTotal, 2)}</span>
           <span>Efectivo {formatCop(balances.physicalCash, 2)}</span>
-          {!balances.unknownCash.isZero() ? <span>Sin asignar a banco o efectivo {formatCop(balances.unknownCash, 2)}</span> : null}
+          {!balances.unknownCash.isZero() ? <span>Sin asignar al {displayDate(cutDate)} {formatCop(balances.unknownCash, 2)}</span> : null}
           {bankAccounts.length ? <span>{lastReconciliation ? (lastReconciliation.status === 'matched' ? `Cuadró el ${formatDayMonth(lastReconciliation.as_of_date)}` : `Diferencia el ${formatDayMonth(lastReconciliation.as_of_date)}`) : 'Sin conciliar'}</span> : null}
         </div>
         <p className="hero-balance-note">Saldo en banco, efectivo y ubicaciones pendientes; incluye fondos de los socios.</p>
@@ -4429,12 +4441,12 @@ function BankPanel({
       </details>
       <PersonalFunds cycle={cycle} accounts={bankAccounts} operations={operations} today={todayCivilDate()} onSaved={onSaved} undo={id => <UndoOperationButton operationId={id} />} />
       <CashLocationCorrections accounts={bankAccounts} operations={operations} entries={ledgerEntries} onSaved={onSaved} />
-      {!balances.unknownCash.isZero() ? (
+      {currentLocationLimit.gt(0) ? (
         <div className="alert-card alert-card-static">
           <span className="quick-icon quick-amber"><QuickIcon path="M12 8v5M12 16h.01M10.3 3.9L2.5 17.5A2 2 0 004.2 20.5h15.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></span>
           <span className="row-main">
-            <strong>{formatCop(balances.unknownCash)} sin asignar a banco o efectivo</strong>
-            <span className="row-sub">Indica si este saldo está en el banco o en efectivo para que la caja cuadre.</span>
+            <strong>{formatCop(currentLocationLimit, 2)} sin asignar a banco o efectivo</strong>
+            <span className="row-sub">Disponible para ubicar al {displayDate(serverToday)}.</span>
           </span>
           <button type="button" className="pill-button" onClick={() => open('locate')}>Ubicar dinero</button>
         </div>
@@ -4626,6 +4638,7 @@ function BankPanel({
             className="sheet-form"
             onSubmit={(event) => {
               event.preventDefault();
+              if (pending || !locationCanSubmit) return;
               void runFinancial('locate', () => ({ effectiveDate, toLocation: locateTo.location, toBankAccountId: locateTo.location === 'bank' ? locateTo.bankAccountId : null, amount: money(amount, 'monto'), reference }), (idempotencyKey, payload) => locateUnknownLiquidity({
                 cycleId: cycle.id,
                 idempotencyKey,
@@ -4637,14 +4650,18 @@ function BankPanel({
               }));
             }}
           >
-            <p className="sheet-sub">Hay {formatCop(balances.unknownCash)} sin ubicación asignada.</p>
+            {locationDateValid ? <p className="sheet-sub" aria-live="polite">Disponible para ubicar al {displayDate(effectiveDate)}: {formatCop(locationLimit, 2)}.</p> : null}
             {sheetError ? <InlineNotice tone="danger">{sheetError}</InlineNotice> : null}
             <LocationPicker value={locateTo} onChange={setLocateTo} bankAccounts={bankAccounts} disabled={pending} />
             {amountField()}
-            {dateField}
+            {locationExceedsLimit ? <InlineNotice tone="danger">El monto supera el saldo disponible para esa fecha.</InlineNotice> : null}
+            <label>Fecha<input type="date" value={effectiveDate} min={cycle.starts_on} max={serverToday} onChange={event => {
+              setEffectiveDate(event.target.value);
+              setSheetError('');
+            }} disabled={pending} required /></label>
             {referenceField}
             <small className="field-hint">No es un movimiento de dinero nuevo: solo indica dónde está lo que ya existe.</small>
-            <Button type="submit" disabled={pending || !amount || (locateTo.location === 'bank' && !locateTo.bankAccountId)}>{pending ? 'Guardando...' : 'Registrar ubicación'}</Button>
+            <Button type="submit" disabled={pending || !locationCanSubmit}>{pending ? 'Guardando...' : 'Registrar ubicación'}</Button>
           </form>
         </Sheet>
       ) : null}
