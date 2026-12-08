@@ -167,7 +167,15 @@ test('POLLA-03 rechazo concurrente explica la causa SQL y no presenta un éxito 
 });
 test('POLLA-04: marzo financia dos juegos en noviembre desde un presupuesto mensual, sin nuevos aportes',async({page},info)=>{
  await login(page);const before=snapshot();
- for(const [key,winner]of [['marzoA',0],['marzoB',3]] as const){await activity(page,key,'Marzo');const sheet=await award(page,winner);await sheet.getByRole('button',{name:'Registrar juego',exact:true}).click();await expect(sheet).toHaveCount(0);await page.reload();}
+ for (const [key, winner] of [['marzoA', 0], ['marzoB', 3]] as const) {
+  await activity(page, key, 'Marzo');
+  const sheet = await award(page, winner);
+  await sheet.getByRole('button', { name: 'Registrar juego', exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  const prize = page.locator('[data-prize-row]').filter({ has: page.getByText(f.names[winner], { exact: true }) });
+  await expect(prize).toBeVisible();
+  await page.reload();
+ }
  const after=snapshot();expect(after.polla_contributions).toEqual(before.polla_contributions);
  expect(after.polla_prizes).toHaveLength(2);expect(new Set(after.polla_prizes.map((p:any)=>p.game_id)).size).toBe(2);
  for(const p of after.polla_prizes){expect(p.awarded_at).toBe('2026-11-20');expect(after.polla_activities.find((x:any)=>x.id===p.activity_id).period_month).toBe(3);}

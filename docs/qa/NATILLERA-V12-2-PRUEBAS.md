@@ -5,6 +5,7 @@
 | Caso | RED | GREEN |
 | --- | --- | --- |
 | Préstamo pagado después de la fecha máxima del informe | LoansHistoricalCut muestra un préstamo abierto con una cuota falsamente operativa. | La vista más reciente lo clasifica pagado. Un corte histórico sigue reconstruyendo el estado de esa fecha. |
+| Próximos cobros en Inicio | La versión 12.2.1 reconstruye la agenda al corte histórico mientras la rotula con la fecha actual. Un préstamo pagado después del corte todavía aparece por cobrar. | La versión 12.2.2 calcula la agenda con la fecha operativa usada por Préstamos y conserva el corte para las cifras históricas. La regresión verifica que desaparece el préstamo pagado y que sigue visible un préstamo realmente vencido. |
 | Premio posterior e independiente | forensic_v122_test reproduce P0001 y ningún asiento inverso. | El premio se anula una vez, con caja cero y liquidación previa idéntica. Los casos con dependencia, entrega, comisión o fecha inválida se rechazan. |
 | Premio con respuesta perdida | FinancialCorrections carece de botón para constatar el intento original. | La referencia original devuelve el resultado ya confirmado. Playwright corta la respuesta después del commit, hace doble clic y ensaya dos reversos concurrentes con claves distintas. |
 | Desglose de créditos | SettlementDetails presenta una sola línea combinada. | El crédito de premio, el crédito bancario y el rendimiento al corte se leen por separado. Las referencias de origen se pueden consultar. |

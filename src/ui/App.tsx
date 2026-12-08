@@ -1278,6 +1278,10 @@ type LoanRow = ReturnType<typeof buildLoanRows>[number];
 type LoanTone = 'draft' | 'late' | 'soon' | 'ok' | 'review' | 'paid' | 'cancelled';
 const weekdayNames = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
+function loanOperationalDate(cycle: Cycle, today: string) {
+  return cycle.status === 'active' || today < cycle.closes_on ? today : cycle.closes_on;
+}
+
 function buildLoanRows(loans: LoanContract[], payments: LoanPayment[], schedules: LoanSchedule[], cut = todayCivilDate(), operations: FinancialOperation[] = []) {
   return loans.map((loan) => {
     const position = loanPosition(loan, payments, cut, operations);
@@ -1420,24 +1424,24 @@ function HomeDashboard({
   onYield: () => void;
 }) {
   const { cutDate } = useFinancialCut();
-  const today = todayCivilDate();
+  const agendaDate = loanOperationalDate(cycle, useServerCivilToday());
   const loanInterest = collectedLoanInterest(operations, ledgerEntries, cutDate, settlements);
   const balances = useMemo(() => buildBalancesAtCut(operations, ledgerEntries, cutDate), [cutDate, ledgerEntries, operations]);
-  const loanRows = useMemo(() => buildLoanRows(loans, loanPayments, loanSchedules, cutDate, operations), [loans, loanPayments, loanSchedules, cutDate, operations]);
-  const activeRows = loanRows.filter((row) => row.loan.status === 'active');
+  const agendaRows = useMemo(() => buildLoanRows(loans.filter(loan => loan.status === 'active'), loanPayments, loanSchedules, agendaDate, operations),
+    [loans, loanPayments, loanSchedules, agendaDate, operations]);
   const cartera = new Decimal(balances.get('loans_receivable') ?? 0);
-  const attention = activeRows
-    .map((row) => ({ row, info: describeLoan(row, today) }))
+  const visibleUpcoming = agendaRows
+    .filter(row => row.loan.status === 'active')
+    .map((row) => ({ row, info: describeLoan(row, agendaDate) }))
     .filter(({ info }) => info.tone === 'review' || (info.days !== null && info.days <= 7))
-    .sort((left, right) => (left.info.days ?? -9999) - (right.info.days ?? -9999));
+    .sort((left, right) => (left.info.days ?? -9999) - (right.info.days ?? -9999))
+    .slice(0, 5);
   const pendingPrizes = pollaPrizes.filter((prize) => prize.status === 'pending_payment');
 
   const summaryBank = bankAccounts.find(account => /pibank/i.test(account.display_name + ' ' + account.institution_name)) ?? bankAccounts[0];
   const pibank = bankPosition(operations, ledgerEntries, summaryBank?.id ?? '', cutDate);
   const unlocatedCash = new Decimal(balances.get('cash:unknown') ?? 0);
   const methodNames = { amortized: 'Amortizado', fixed_interest: 'Interés fijo', interest_only: 'Solo interés' } as const;
-  const upcoming = [...attention].sort((left, right) => (left.info.days ?? -9999) - (right.info.days ?? -9999));
-  const visibleUpcoming = upcoming.slice(0, 5);
 
   return (
     <section className="home-page overview-home" aria-labelledby="inicio-titulo">
@@ -1469,7 +1473,7 @@ function HomeDashboard({
 
       <details className="home-interest-audit"><summary>Cómo se reconocen los intereses cobrados</summary><p>Interés bruto al {displayDate(cutDate)}. Incluye cobros y reconocimientos autorizados, netos de reversos. No se suma otra vez a Pibank ni es solo el 10 % del administrador.</p>{loanInterest.historical?<p>El histórico conciliado usa vencimientos como fecha de reconocimiento autorizada; no acredita la fecha bancaria real.</p>:null}{loanInterest.compensated?<p>Incluye interés P013 compensado en cuenta final, sin nuevo efectivo.</p>:null}<button type="button" className="link-button" onClick={onLoans}>Consultar préstamos y cobros</button></details>
       <MemberPeriodContext cycle={cycle} members={cycleMembers} contributions={contributions} cutDate={cutDate} compact onSavings={onSavings} />
-      {unlocatedCash.gt(0) ? <InlineNotice tone="warning">Hay {formatCop(unlocatedCash, 2)} sin ubicación asignada. Revísalo en Banco y caja.</InlineNotice> : null}
+      {unlocatedCash.gt(0) ? <InlineNotice tone="warning">Al {displayDate(cutDate)} hay {formatCop(unlocatedCash, 2)} sin ubicación asignada. Revísalo en Banco y caja.</InlineNotice> : null}
       {new Decimal(balances.get('cash') ?? 0).lt(0) ? <InlineNotice tone="danger">El dinero disponible es negativo. Revisa los movimientos antes de operar.</InlineNotice> : null}
       {cycleMembers.length === 0 ? (
         <InlineNotice tone="warning">Este ciclo todavía no tiene socios registrados.</InlineNotice>
@@ -1477,7 +1481,7 @@ function HomeDashboard({
 
       <article className="home-card home-upcoming">
         <div className="card-head">
-          <div><h3>Próximos cobros</h3>{cutDate !== today ? <small className="muted">Agenda vigente al {displayDate(today)}</small> : null}</div>
+          <div><h3>Próximos cobros</h3>{cutDate !== agendaDate ? <small className="muted">Agenda vigente al {displayDate(agendaDate)}</small> : null}</div>
           <button type="button" className="link-button" onClick={onLoans}>Ver todos <span aria-hidden="true">›</span></button>
         </div>
         {visibleUpcoming.length ? (
@@ -2867,7 +2871,7 @@ export function LoansPanel({
   const latestCut = serverToday < cycle.closes_on ? serverToday : cycle.closes_on;
   const historicalCut = reportCut < latestCut;
   // The reporting cutoff can precede operational receipts while the cycle is active.
-  const cut = !historicalCut && cycle.status === 'active' && reportCut < serverToday ? serverToday : reportCut;
+  const cut = historicalCut ? reportCut : loanOperationalDate(cycle, serverToday);
   const historicalMessage = 'Consulta histórica: cambia la fecha de corte al último día disponible para registrar pagos o desembolsos.';
   const loanRows = useMemo(() => buildLoanRows(loans, payments, schedules, cut, operations), [loans, payments, schedules, cut, operations]);
   const described = loanRows.map((row) => ({ row, info: describeLoan(row, cut) }));
