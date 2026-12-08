@@ -131,18 +131,33 @@ select pg_temp.seed('backward',3,true);
 create temp table order_quotes (direction text, phase text, quote jsonb);
 do $$
 declare
-  name text; first_rank integer; second_rank integer; cm uuid; fixed_id uuid;
+  scenario text; first_rank integer; second_rank integer; cm uuid; fixed_id uuid;
+  c cases; p people; loan uuid; first_member uuid; quote jsonb;
 begin
-  foreach name in array array['forward','backward'] loop
-    first_rank := case when name='forward' then 1 else 2 end;
+  foreach scenario in array array['forward','backward'] loop
+    first_rank := case when scenario='forward' then 1 else 2 end;
     second_rank := 3-first_rank;
-    select cycle_member_id into cm from people where case_name=name and rank=second_rank;
-    select cycle_member_id into fixed_id from people where case_name=name and rank=4;
-    perform public.register_savings_contribution(fixed_id,name||'-fixed-contrib',300000,'2026-09-21',2026,9,'cash','manual');
-    perform pg_temp.interest(name,'earlier-interest','2026-09-01',100000.02);
-    insert into order_quotes values(name,'before',public.preview_member_settlement(cm,'2026-10-21',0,0,0));
-    perform pg_temp.paid_freeze(name,first_rank,29906.43,93.57,25000);
-    insert into order_quotes values(name,'after',public.preview_member_settlement(cm,'2026-10-21',0,0,0));
+    select * into c from cases where cases.name=scenario;
+    select cycle_member_id into first_member from people where case_name=scenario and rank=first_rank;
+    select cycle_member_id into cm from people where case_name=scenario and rank=second_rank;
+    select cycle_member_id into fixed_id from people where case_name=scenario and rank=4;
+    perform public.register_savings_contribution(fixed_id,scenario||'-fixed-contrib',300000,'2026-09-21',2026,9,'cash','manual');
+    perform public.create_b_operation(c.workspace_id,c.cycle_id,scenario||'-opening-cash','legacy_opening','2026-01-01',
+      'cycles',c.cycle_id,'{}','[{"account":"cash","amount":200000,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-200000}]');
+    perform pg_temp.interest(scenario,'earlier-interest','2026-09-01',100000.02);
+    for p in select * from people where case_name=scenario and rank in (1,2) loop
+      perform public.register_savings_contribution(p.cycle_member_id,scenario||'-saving-'||p.rank,300000,'2026-09-21',2026,9,'cash','manual');
+      select id into loan from public.create_loan_contract(c.cycle_id,scenario||'-loan-'||p.rank,p.member_id,null,null,
+        100000,'fixed_interest','MONTHLY_FIXED',0.25,3,'2026-10-01');
+      perform public.set_loan_settlement_agreement(loan,'P013_FIRST_MONTH');
+      perform public.confirm_loan_disbursement(loan,scenario||'-disbursement-'||p.rank,'2026-10-01');
+    end loop;
+    insert into order_quotes values(scenario,'before',public.preview_member_settlement(cm,'2026-10-21',0,0,0));
+    quote := public.preview_member_settlement(first_member,'2026-10-21',0,0,0);
+    perform public.confirm_member_settlement(first_member,scenario||'-first-settlement','2026-10-21',0,0,0,quote->>'preview_hash');
+    quote := public.preview_member_settlement(cm,'2026-10-21',0,0,0);
+    insert into order_quotes values(scenario,'after',quote);
+    perform public.confirm_member_settlement(cm,scenario||'-second-settlement','2026-10-21',0,0,0,quote->>'preview_hash');
   end loop;
 end $$;
 select is((select count(*) from order_quotes a join order_quotes b using(direction) where a.phase='before' and b.phase='after'

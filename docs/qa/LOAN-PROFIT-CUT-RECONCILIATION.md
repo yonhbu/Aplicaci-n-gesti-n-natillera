@@ -28,6 +28,7 @@ El motor también excluía el interés original desde que existía un reverso, s
 
 - **RED sobre la base anterior**. El escenario sintético reprodujo $1.671.668,10 de fondo, $162.507,51 de EA y $1.725,15 sin asignar. La confirmación anterior aceptó la diferencia. Con un reverso efectivo el 16, el motor omitió $47.565,90 en los seis cortes del 10 al 15. Las dos permutaciones de publicación cambiaron la cotización del segundo retiro.
 - **GREEN en TEST**. La prueba SQL comprueba la reproducción de los importes, las diferencias individuales y netas, las fechas históricas, las dos permutaciones, la igualdad de los registros pagados y la imposibilidad de confirmar un descuadre. También cubre centavos, retención justificada, un hash nulo y un reintento con la misma clave. La prueba de concurrencia usa dos conexiones reales y verifica que la obligación quede registrada una sola vez. La prueba de navegador usa TEST y comprueba el importe visible y el botón bloqueado.
+- **Resultados locales**. 32 archivos SQL y 895 aserciones aprobados, 180 pruebas unitarias, confirmaciones concurrentes y dos recorridos del bloqueo (escritorio y móvil). Las dos permutaciones usan la confirmación real de cuentas finales con intereses P013 compensados en TEST.
 - Comandos de verificación. `npm run test:infra:reset`, `npm run test:rls`, `node scripts/test-loan-profit-concurrency.mjs`, `node scripts/test-settlement-loans-concurrency.mjs`, `npm run test`, `npm run build`, `npm run test:e2e`.
 
 ## Secuencia de publicación para una revisión posterior

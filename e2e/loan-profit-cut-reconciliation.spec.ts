@@ -6,11 +6,10 @@ import { auditApi, auditRuntime, auditSql } from '../scripts/lib/audit-test-runt
 test('Utilidades muestra el descuadre al centavo y bloquea confirmar el reparto', async ({ page }) => {
   const runtime = auditRuntime();
   const admin = createClient(runtime.API_URL, runtime.SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
-  const client = createClient(runtime.API_URL, runtime.PUBLISHABLE_KEY ?? runtime.ANON_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
   const email = 'profit-cut-' + crypto.randomUUID() + '@example.test';
-  const link = await admin.auth.admin.generateLink({ type: 'magiclink', email });
-  expect(link.error).toBeNull();
-  const userId = link.data.user!.id;
+  const user = await admin.auth.admin.createUser({ email, email_confirm: true });
+  expect(user.error).toBeNull();
+  const userId = user.data.user!.id;
   const setup = readFileSync('supabase/tests/database/loan_profit_cut_reconciliation_test.sql', 'utf8')
     .split('-- BEGIN SYNTHETIC SETUP')[1].split('-- END SYNTHETIC SETUP')[0];
   const cycleId = auditSql([
@@ -18,16 +17,24 @@ test('Utilidades muestra el descuadre al centavo y bloquea confirmar el reparto'
     setup,
     "select cycle_id from cases where name='reproduction'; commit;"
   ].join('\n')).split(/\s+/).at(-1);
-  const session = await client.auth.verifyOtp({ token_hash: link.data.properties!.hashed_token, type: 'magiclink' });
-  expect(session.error).toBeNull();
+  expect(cycleId).toMatch(/^[0-9a-f-]{36}$/);
 
+  const mailpit = 'http://127.0.0.1:55424';
   await page.goto('/');
-  await page.evaluate(async (tokens) => {
-    const module = '/src/lib/supabase.ts';
-    const { supabase } = await import(/* @vite-ignore */ module);
-    const result = await supabase.auth.setSession(tokens);
-    if (result.error) throw Error('No se pudo iniciar la sesión sintética.');
-  }, { access_token: session.data.session!.access_token, refresh_token: session.data.session!.refresh_token });
+  await page.getByLabel('Correo autorizado').fill(email);
+  await page.getByRole('button', { name: 'Enviar codigo', exact: true }).click();
+  await expect(page.getByLabel('Codigo recibido')).toBeVisible();
+  let mailId: string | undefined;
+  await expect.poll(async () => {
+    const inbox = await (await page.request.get(mailpit + '/api/v1/messages')).json();
+    mailId = inbox.messages.find((mail: { ID: string; To?: { Address: string }[] }) => mail.To?.some(to => to.Address === email))?.ID;
+    return Boolean(mailId);
+  }).toBe(true);
+  const message = await (await page.request.get(mailpit + '/api/v1/message/' + encodeURIComponent(mailId!))).json();
+  const code = (String(message.Text ?? '') + String(message.HTML ?? '')).match(/\b\d{6}\b/)?.[0];
+  expect(code).toBeDefined();
+  await page.getByLabel('Codigo recibido').fill(code!);
+  await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Inicio', exact: true })).toBeVisible();
   await page.goto('/#/more/profit');
   const [response] = await Promise.all([
@@ -41,7 +48,6 @@ test('Utilidades muestra el descuadre al centavo y bloquea confirmar el reparto'
   expect(snapshot.confirmation_allowed).toBe(false);
   await expect(page.getByText(/Reparto bloqueado. Diferencia por conciliar de \$\s*1\.725,15/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Confirmar reparto', exact: true })).toBeDisabled();
-  const records = await client.from('loan_profit_period_distributions').select('id').eq('cycle_id', cycleId!);
-  expect(records.error).toBeNull();
-  expect(records.data).toEqual([]);
+  const distributions = auditSql("select count(*) from public.loan_profit_period_distributions where cycle_id='" + cycleId + "';");
+  expect(distributions).toBe('0');
 });
