@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const schemaRequired = '20261207000100';
+const schemaRequired = '20261208235848';
 const { version: appVersion } = JSON.parse(readFileSync(new URL('../app-version.json', import.meta.url), 'utf8'));
 const site = 'https://animated-khapse-b89d4a.netlify.app';
 const backend = 'https://cuqkyiydquullblevmhs.supabase.co';

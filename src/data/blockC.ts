@@ -501,13 +501,29 @@ export interface LoanProfitPeriodsPreview {
   remaining_shortfall?: number;
   unverified_fund_sources?: number;
   no_beneficiary: number;
+  ledger_fund?: number;
+  ledger_fund_difference?: number;
+  unexplained_amount?: number;
+  retained_amount?: number;
+  retained_reason?: 'no_eligible_members_at_recognition' | null;
+  frozen_differences?: { settlement_id: string; cycle_member_id: string; difference: number }[];
   frozen_total: number;
   active_total: number;
   collective_total: number;
+  withdrawal_complement_total?: number;
   unresolved_settlements: number;
   previous_distributions: number;
   confirmation_allowed: boolean;
-  beneficiaries: { cycle_member_id: string; member_id: string; display_name: string; share: number; amount: number; frozen_at_withdrawal: boolean }[];
+  beneficiaries: {
+    cycle_member_id: string;
+    member_id: string;
+    display_name: string;
+    share: number;
+    amount: number;
+    frozen_at_withdrawal: boolean;
+    frozen_original_amount?: number | null;
+    withdrawal_complement?: number;
+  }[];
 }
 
 export interface LoanProfitPeriodDistribution {

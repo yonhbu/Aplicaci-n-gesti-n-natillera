@@ -5240,6 +5240,8 @@ function LoanProfitPeriodsPanel({ cycle, bankAccounts, onSaved, onError }: { cyc
   const beforeClose = serverToday < cycle.closes_on;
   const current = distributions.find((item) => item.status !== 'reversed');
   const shown = current?.snapshot ?? preview;
+  const retained = shown?.retained_amount ?? shown?.no_beneficiary ?? 0;
+  const frozenDifferences = new Map(shown?.frozen_differences?.map((item) => [item.cycle_member_id, item.difference]));
 
   const reload = async () => {
     const list = await listLoanProfitPeriodDistributions(cycle.id);
@@ -5312,25 +5314,33 @@ function LoanProfitPeriodsPanel({ cycle, bankAccounts, onSaved, onError }: { cyc
           {shown ? (
             <>
               <div className="breakdown">
-                <div className="value-row"><span>Fondo de socios (90 % de intereses cobrados)</span><strong>{formatCop(shown.fund_total)}</strong></div>
-                <div className="value-row"><span>12 % EA de quienes solo ahorran</span><strong className="tone-late">−{formatCop(shown.ea_obligation)}</strong></div>
-                {shown.no_beneficiary ? <div className="value-row"><span>Sin beneficiario</span><strong>{formatCop(shown.no_beneficiary)}</strong></div> : null}
-                <div className="value-row"><span>Para socios de polla</span><strong className="tone-in">{formatCop(shown.collective_total)}</strong></div>
-                {shown.frozen_total ? <div className="value-row"><span>De ese total, a retirados (congelado al retiro)</span><strong>{formatCop(shown.frozen_total)}</strong></div> : null}
+                <div className="value-row"><span>Fondo de socios registrado al corte</span><strong>{formatCop(shown.ledger_fund ?? shown.fund_total, 2)}</strong></div>
+                {shown.admin_cover ? <div className="value-row"><span>Cobertura del 12 % EA a cargo del administrador</span><strong>{formatCop(shown.admin_cover, 2)}</strong></div> : null}
+                <div className="value-row"><span>12 % EA de quienes solo ahorran</span><strong>{formatCop(shown.ea_obligation, 2)}</strong></div>
+                <div className="value-row"><span>Utilidad de socios activos de Polla</span><strong>{formatCop(shown.active_total, 2)}</strong></div>
+                {shown.frozen_total ? <div className="value-row"><span>Utilidad congelada original de retirados</span><strong>{formatCop(shown.frozen_total, 2)}</strong></div> : null}
+                {shown.withdrawal_complement_total ? <div className="value-row"><span>Complemento por intereses compensados el día del retiro</span><strong>{formatCop(shown.withdrawal_complement_total, 2)}</strong></div> : null}
+                {retained ? <div className="value-row"><span>Retenido por falta de socios elegibles en la fecha del interés</span><strong>{formatCop(retained, 2)}</strong></div> : null}
               </div>
-              {shown.admin_cover ? <div className="value-row value-row-soft"><span>Faltante del 12 % EA cubierto por el fondo del administrador</span><strong>{formatCop(shown.admin_cover)}</strong></div> : null}
+              {shown.unexplained_amount ? <InlineNotice tone="danger">Reparto bloqueado. Diferencia por conciliar de {formatCop(shown.unexplained_amount, 2)} entre los recursos y sus destinos.</InlineNotice> : null}
+              {shown.ledger_fund_difference ? <InlineNotice tone="danger">El cálculo por periodos difiere del libro contable en {formatCop(shown.ledger_fund_difference, 2)}. Reparto bloqueado.</InlineNotice> : null}
+              {frozenDifferences.size ? <InlineNotice tone="danger">Reparto bloqueado. Revisa las diferencias entre el cálculo y los derechos congelados que figuran junto a cada socio.</InlineNotice> : null}
               {shown.remaining_shortfall ? <InlineNotice tone="danger">Faltan {formatCop(shown.remaining_shortfall)} para el 12 % EA aun usando todo el fondo del administrador ({formatCop(shown.admin_available ?? 0)}). No se puede confirmar.</InlineNotice> : null}
               {shown.unverified_fund_sources ? <InlineNotice tone="warning">{formatCop(shown.unverified_fund_sources)} entraron al fondo de socios sin un cobro de préstamo verificable. Concílialos antes de confirmar.</InlineNotice> : null}
-              {shown.no_beneficiary ? <InlineNotice tone="neutral">{formatCop(shown.no_beneficiary)} se cobraron cuando no había socios elegibles: quedan en el fondo sin repartir.</InlineNotice> : null}
               {shown.unresolved_settlements ? <InlineNotice tone="warning">{shown.unresolved_settlements} cuenta final(es) anteriores no guardaron la utilidad congelada. Concílialas antes de confirmar.</InlineNotice> : null}
               {shown.previous_distributions ? <InlineNotice tone="warning">Este ciclo ya tiene un reparto con las reglas anteriores.</InlineNotice> : null}
               <ul className="list-card">
                 {shown.beneficiaries.map((row) => (
                   <li key={row.cycle_member_id} className="value-row">
                     <Avatar name={row.display_name} />
-                    <span className="row-main"><strong>{row.display_name}</strong><span className="row-sub">{row.frozen_at_withdrawal ? 'Retirado · derecho congelado' : 'Activo al cierre'}</span></span>
+                    <span className="row-main">
+                      <strong>{row.display_name}</strong>
+                      <span className="row-sub">{row.frozen_at_withdrawal ? 'Retirado · derecho congelado' : 'Activo al cierre'}</span>
+                      {row.withdrawal_complement ? <span className="row-sub">Congelado original {formatCop(row.frozen_original_amount ?? 0, 2)} · Complemento {formatCop(row.withdrawal_complement, 2)}</span> : null}
+                      {frozenDifferences.has(row.cycle_member_id) ? <span className="row-sub">Diferencia congelada por conciliar {formatCop(frozenDifferences.get(row.cycle_member_id) ?? 0, 2)}</span> : null}
+                    </span>
                     <span className="row-end">
-                      <span className="row-amount">{formatCop(row.amount)}</span>
+                      <span className="row-amount">{formatCop(row.amount, 2)}</span>
                       {(() => {
                         const allocation = allocations.find((item) => item.cycle_member_id === row.cycle_member_id);
                         if (!allocation || new Decimal(allocation.amount).lte(0)) return null;
