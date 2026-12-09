@@ -5317,7 +5317,7 @@ function LoanProfitPeriodsPanel({ cycle, bankAccounts, onSaved, onError }: { cyc
                 <div className="value-row"><span>Fondo de socios registrado al corte</span><strong>{formatCop(shown.ledger_fund ?? shown.fund_total, 2)}</strong></div>
                 {shown.admin_cover ? <div className="value-row"><span>Cobertura del 12 % EA a cargo del administrador</span><strong>{formatCop(shown.admin_cover, 2)}</strong></div> : null}
                 <div className="value-row"><span>12 % EA de quienes solo ahorran</span><strong>{formatCop(shown.ea_obligation, 2)}</strong></div>
-                <div className="value-row"><span>Para socios de polla</span><strong>{formatCop(shown.collective_total, 2)}</strong></div>
+                <div className="value-row"><span>Utilidad de socios activos de Polla</span><strong>{formatCop(shown.active_total, 2)}</strong></div>
                 {shown.frozen_total ? <div className="value-row"><span>Utilidad congelada original de retirados</span><strong>{formatCop(shown.frozen_total, 2)}</strong></div> : null}
                 {shown.withdrawal_complement_total ? <div className="value-row"><span>Complemento por intereses compensados el día del retiro</span><strong>{formatCop(shown.withdrawal_complement_total, 2)}</strong></div> : null}
                 {retained ? <div className="value-row"><span>Retenido por falta de socios elegibles en la fecha del interés</span><strong>{formatCop(retained, 2)}</strong></div> : null}

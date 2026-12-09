@@ -48,6 +48,8 @@ test('Utilidades explica el complemento y confirma una sola obligación con dobl
   expect(snapshot.ledger_fund_difference).toBe(0);
   expect(snapshot.withdrawal_complement_total).toBe(1725.15);
   expect(snapshot.confirmation_allowed).toBe(true);
+  await expect(page.locator('.value-row').filter({ hasText: 'Utilidad de socios activos de Polla' })).toContainText(/\$\s*1\.242\.850,89/);
+  await expect(page.locator('.value-row').filter({ hasText: 'Utilidad congelada original de retirados' })).toContainText(/\$\s*264\.584,55/);
   await expect(page.getByText(/Congelado original \$\s*131\.167,16 · Complemento \$\s*1\.725,15/)).toBeVisible();
   await expect(page.getByText(/^\$\s*132\.892,31$/)).toBeVisible();
   const confirm = page.getByRole('button', { name: 'Confirmar reparto', exact: true });
