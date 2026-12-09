@@ -76,33 +76,76 @@ begin
   perform public.register_savings_contribution(cm,'repro-ea-contribution-1',a,'2026-09-21',2026,9,'cash','manual');
   perform public.register_savings_contribution(cm,'repro-ea-contribution-2',b,'2026-10-26',2026,10,'cash','manual');
 end $$;
-select pg_temp.interest('reproduction','opening-interest','2026-09-01',1111111.11);
-select pg_temp.paid_freeze('reproduction',10,99475.15,524.85,25000);
-select pg_temp.paid_freeze('reproduction',1,101725.16,0);
-select pg_temp.interest('reproduction','late-interest','2026-12-01',721297.89);
+select pg_temp.interest('reproduction','opening-interest','2026-09-01',1463244.56);
+-- Preserve a 22-cent difference between the two independently rounded historical shares.
+select pg_temp.interest('reproduction','cent-interest-'||n,'2026-09-01',0.01) from generate_series(1,22) n;
+select pg_temp.paid_freeze('reproduction',10,131167.16,524.85,25000);
+select pg_temp.paid_freeze('reproduction',1,133417.39,0);
+select pg_temp.interest('reproduction','late-interest','2026-12-01',369164.20);
 -- END SYNTHETIC SETUP
 create temp table paid_before as
 select s.* from public.member_settlements s join cases c on c.cycle_id=s.cycle_id where c.name='reproduction';
 
 create temp table repro as
-select public.preview_loan_profit_periods(cycle_id,'2026-12-05') p from cases where name='reproduction';
+select c.cycle_id, public.preview_loan_profit_periods(c.cycle_id,'2026-12-05') p from cases c where c.name='reproduction';
 
 select is((select (p->>'fund_total')::numeric from repro),1671668.10::numeric,'reproduces the exact loan profit fund');
 select is((select (p->>'ea_obligation')::numeric from repro),162507.51::numeric,'reproduces the exact total EA obligation');
-select is((select (p->>'fund_total')::numeric - (p->>'ea_obligation')::numeric - (p->>'collective_total')::numeric from repro),
-  1725.15::numeric,'reproduces the exact unallocated balance from the same-day compensation');
-select is((select (p->>'unexplained_amount')::numeric from repro),1725.15::numeric,'quote exposes the actual unexplained amount');
-select is((select (p->>'retained_amount')::numeric from repro),0::numeric,'unapproved amount cannot be relabelled as retained');
-select is((select jsonb_array_length(p->'frozen_differences') from repro),1,'only the mismatched frozen right is flagged');
-select is((select (p->'frozen_differences'->0->>'difference')::numeric from repro),1725.15::numeric,'the quote points to the exact frozen difference');
-select is((select (p->>'confirmation_allowed')::boolean from repro),false,'UI receives a blocked preview with reason');
-select throws_ok(
-  $$select public.confirm_loan_profit_periods((select cycle_id from cases where name='reproduction'),
-    '2026-12-05','repro-confirm-forbidden',(select p->>'preview_hash' from repro))$$,
-  'P0001','El fondo de utilidades no concilia con el rendimiento EA, las asignaciones y las retenciones justificadas.',
-  'even the correct hash cannot confirm a known discrepancy');
-select is((select count(*) from public.loan_profit_period_distributions d join cases c on c.cycle_id=d.cycle_id
-  where c.name='reproduction'),0::bigint,'blocked confirmation creates no distribution');
+select is((select (p->>'active_total')::numeric from repro),1242850.89::numeric,'the eight active shares stay exact');
+select is((select (p->>'frozen_total')::numeric from repro),264584.55::numeric,'both historical freezes stay exact');
+select is((select (p->>'withdrawal_complement_total')::numeric from repro),1725.15::numeric,'only the auditable own-offset share is added');
+select is((select (p->>'unexplained_amount')::numeric from repro),0::numeric,'all resources have a destination');
+select is((select (p->>'ledger_fund_difference')::numeric from repro),0::numeric,'the dated ledger and fund agree exactly');
+select is((select (p->>'retained_amount')::numeric from repro),0::numeric,'there is no unexplained retention');
+select is((select jsonb_array_length(p->'frozen_differences') from repro),0,'individual rights reconcile');
+select is((select (b->>'amount')::numeric from repro cross join lateral jsonb_array_elements(p->'beneficiaries') b
+  join people m on m.cycle_member_id=(b->>'cycle_member_id')::uuid where m.case_name='reproduction' and m.rank=10),
+  132892.31::numeric,'original freeze plus complement for the borrower exact to the cent');
+select is((select (b->>'withdrawal_complement')::numeric from repro cross join lateral jsonb_array_elements(p->'beneficiaries') b
+  join people m on m.cycle_member_id=(b->>'cycle_member_id')::uuid where m.case_name='reproduction' and m.rank=1),
+  0::numeric,'the other withdrawal already included its same-day share');
+select ok((select exists(
+  select 1 from jsonb_array_elements(p->'beneficiaries') b
+  cross join lateral jsonb_array_elements(b->'withdrawal_complement_sources') source
+  join paid_before st on st.operation_id=(source->>'operation_id')::uuid
+    and st.id=(source->>'source_settlement_id')::uuid
+    and st.id=(b->>'withdrawal_settlement_id')::uuid
+  where (source->>'amount')::numeric=1725.15 and st.cut_date='2026-10-21'
+) from repro),'the complement identifies the source operation, withdrawal and beneficiary');
+select is((select (p->>'confirmation_allowed')::boolean from repro),true,'the exact quote permits confirmation');
+create temp table recognized as
+select d.* from repro cross join lateral public.confirm_loan_profit_periods(cycle_id,'2026-12-05','repro-confirm-first',p->>'preview_hash') d;
+select is((select count(*) from public.ledger_entries le join recognized d on d.operation_id=le.operation_id
+  where le.account='utility_distribution_payable' and le.amount=-1725.15),
+  1::bigint,'confirmation creates one separately itemized payable');
+select is((select count(*) from public.ledger_entries le join recognized d on d.operation_id=le.operation_id
+  where le.account in ('cash','loans_receivable','admin_payable')),0::bigint,'confirmation creates no cash, principal or administrator entries');
+select is((select (public.confirm_loan_profit_periods(cycle_id,'2026-12-05','repro-confirm-first',p->>'preview_hash')).id from repro),
+  (select id from recognized),'retry returns the same allocation batch');
+select public.reverse_loan_profit_periods(id,'repro-reverse-first','Synthetic cancellation before any payment') from recognized;
+select is((select sum(le.amount) from public.ledger_entries le join recognized r on r.cycle_id=le.cycle_id
+  where le.account='utility_distribution_payable'),0::numeric,'reversal clears both frozen and complement obligations');
+select is((select (public.preview_loan_profit_periods(cycle_id,'2026-12-05')->>'withdrawal_complement_total')::numeric from repro),
+  1725.15::numeric,'reversal leaves the origin and eligibility available for a fresh preview');
+create temp table published as
+select d.* from repro cross join lateral public.confirm_loan_profit_periods(cycle_id,'2026-12-05','repro-confirm-second',
+  public.preview_loan_profit_periods(cycle_id,'2026-12-05')->>'preview_hash') d;
+select public.create_b_operation(workspace_id,cycle_id,'repro-funding-cash','legacy_opening','2026-12-05','cycles',cycle_id,'{}',
+  '[{"account":"cash","amount":132892.31,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-132892.31}]')
+from published;
+create temp table withdrawn_allocation as
+select a.* from public.loan_profit_period_allocations a join published d on d.id=a.distribution_id
+join people m on m.cycle_member_id=a.cycle_member_id where m.case_name='reproduction' and m.rank=10;
+create temp table withdrawn_payment as
+select p.* from withdrawn_allocation a cross join lateral public.pay_loan_profit_allocation(a.id,'repro-actual-payment','2026-12-05','cash',null,'Synthetic payout') p;
+select is((select -sum(le.amount) from public.ledger_entries le join withdrawn_payment p on p.paid_operation_id=le.operation_id
+  where le.account='cash' and le.liquidity_location='cash'),132892.31::numeric,'one actual-location debit pays both components');
+select is((select count(*) from public.ledger_entries le join withdrawn_payment p on p.paid_operation_id=le.operation_id
+  where le.account='utility_distribution_payable' and le.amount=1725.15),1::bigint,'the payout clears the separate complement obligation once');
+select is((select (public.pay_loan_profit_allocation(id,'repro-another-click','2026-12-05','cash',null,'Synthetic payout')).paid_operation_id from withdrawn_allocation),
+  (select paid_operation_id from withdrawn_payment),'a repeated click does not pay twice');
+select throws_ok($$select public.reverse_loan_profit_periods(id,'repro-refuse-reverse','Synthetic payout already made') from published$$,
+  'P0001',null,'a paid complement cannot be reversed as if unpaid');
 select is((select count(*) from public.member_settlements s join paid_before b on b.id=s.id where to_jsonb(s)=to_jsonb(b)),
   2::bigint,'both paid settlement records are unchanged');
 
@@ -164,6 +207,15 @@ select is((select count(*) from order_quotes a join order_quotes b using(directi
     and a.quote->>'loan_profit_frozen'=b.quote->>'loan_profit_frozen'
     and a.quote->>'loan_profit_ea_charge'=b.quote->>'loan_profit_ea_charge'),
   2::bigint,'frozen utility and EA proration are order-independent in both directions');
+create temp table order_closures as
+select name, public.preview_loan_profit_periods(cycle_id,'2026-12-05') q from cases where name in ('forward','backward');
+select is((select count(*) from order_closures where (q->>'confirmation_allowed')::boolean),
+  2::bigint,'both actual confirmation orders produce a reconciled close');
+select is((select q->>'withdrawal_complement_total' from order_closures where name='forward'),
+  (select q->>'withdrawal_complement_total' from order_closures where name='backward'),
+  'two real interest offsets produce identical total complements in inverse order');
+select ok((select min((q->>'withdrawal_complement_total')::numeric)>0 from order_closures),
+  'both actual same-day withdrawals receive an auditable positive settlement complement');
 
 -- An undisputed, balanced distribution is still confirmable with its exact hash and idempotent key.
 select pg_temp.seed('balanced',3);

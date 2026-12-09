@@ -1,36 +1,30 @@
 # Conciliación del reparto de utilidades y reversos por fecha efectiva
 
-Versión de revisión 12.2.4. Estado **READY_FOR_REVIEW**. Migración incremental 20261208170240.
+Versión 12.2.4. PR #14. Migraciones incrementales 20261208170240 y 20261208235848.
 
-## Evidencia y alcance
+## Regla aprobada el 8 de diciembre de 2026
 
-El reparto vigente distribuye 10 % a administración. Del 90 % se cubre el rendimiento de quienes solo ahorran al 12 % EA y se distribuye el resto entre los socios elegibles según cada reconocimiento. Las cuentas pagadas conservan el derecho congelado. Las reglas confirmadas en FIN-05 y FIN-06 no definen la participación de quien se retira sobre el interés compensado por liquidaciones con su misma fecha de corte.
+La participación colectiva incluye la fecha efectiva de retiro y su parte del interés compensado en la propia liquidación de ese día. Termina al día siguiente. El 10 % de administración se reconoce con el interés original. Las cuentas finales pagadas conservan sus importes y referencias.
 
-En la auditoría de solo lectura del ciclo 2026, al 5 de diciembre el fondo de $1.671.668,10 financiaba $162.507,51 de rendimiento EA, $1.242.850,89 de asignaciones activas y $264.584,55 de derechos congelados. Quedaban $1.725,15. El motor cronológico incluía al retirado en la compensación de su propio préstamo por tener el mismo corte. El cálculo congelaba la cuenta antes de publicar el asiento de la compensación, mientras que otra cuenta del mismo día podía incluirlo. La sustitución posterior por el importe congelado dejaba la diferencia sin beneficiario ni motivo de retención. La función de confirmación aceptaba esa vista previa.
+El congelamiento usa una base común de cobros ordinarios del día. La parte del 12 % EA que corresponde al retiro se calcula con la misma base y distribuye centavos por fracción pendiente. El reparto agrega el complemento de las compensaciones efectivas del día. La diferencia entre la parte cronológica y el congelado original más su cargo EA solo genera un complemento si la explican exactamente los asientos vinculados de ese día. El criterio conserva los derechos ya incluidos en una cuenta histórica y bloquea las diferencias sin evidencia.
 
-El motor también excluía el interés original desde que existía un reverso, sin comparar la fecha efectiva del reverso con el corte. Entre el 10 y el 15 de octubre excluía $47.565,90 del fondo antes del reverso del 16 de octubre.
+## Conciliación del corte del 5 de diciembre de 2026
 
-## Corrección y límites de la política
+| Concepto | COP |
+|---|---:|
+| Fondo de socios del 90 % | 1.671.668,10 |
+| Rendimiento del 12 % EA | 162.507,51 |
+| Asignaciones de ocho socios activos | 1.242.850,89 |
+| Derechos congelados originales de dos retirados | 264.584,55 |
+| Complemento de la cuenta que compensó interés P013 | 1.725,15 |
+| Diferencia sin conciliar | 0,00 |
 
-- El derecho congelado usa las mismas fuentes para todos los retiros del día. Incluye los cobros ordinarios efectivos hasta el corte y deja fuera de esa base el interés originado en las liquidaciones de ese día. Las compensaciones siguen reconocidas en el libro y en el cálculo cronológico de cierre. Excluirlas de la base congelada común evita que su asignación dependa del orden de publicación. Esta medida deja abierta la decisión económica sobre esas participaciones.
-- La porción de EA que corresponde al retiro usa las liquidaciones de días anteriores. El cálculo fija la misma base de prorrata para todos los retiros del día. Reparte los centavos indivisibles según mayor fracción pendiente, con desempate por nombre e identificador.
-- Los reversos afectan el reparto desde su propia fecha efectiva. Se conserva el cálculo de los derechos congelados ya guardados. Las diferencias individuales se muestran aunque se compensen aritméticamente entre sí.
-- La vista previa devuelve un diagnóstico bloqueado si el fondo del cálculo difiere del libro o si el libro más cualquier cobertura del administrador difiere de la suma de EA, asignaciones y retenciones autorizadas. La única retención inferida es la existente en FIN-05, por ausencia de beneficiarios elegibles en el momento del reconocimiento. El residual de $1.725,15 queda en el fondo, expuesto como diferencia sin justificar y sin permiso para confirmar.
-- La confirmación toma el bloqueo del ciclo, recalcula, exige el hash y verifica las mismas diferencias antes de escribir. Un reintento válido devuelve la distribución previamente registrada. El asiento conserva el hash y referencia de la regla y el motivo de cualquier retención autorizada.
+El beneficiario del complemento conserva $131.167,16 congelados y recibe una obligación total de $132.892,31 en el reparto. El otro derecho congelado suma $133.417,39 y ya incluye la parte correspondiente en su cuenta original. El complemento nace al confirmar el reparto con su hash verificado. Queda separado en las partidas de utilidad por pagar y enlazado al socio, la cuenta de retiro y la compensación que lo originó. La asignación existente conserva el total a pagar. El pago descarga ambas partidas contra el banco o el efectivo seleccionado y el reverso anterior al pago compensa el asiento de reparto. Las operaciones originales y las liquidaciones pagadas quedan como evidencia.
 
-### Regularización propuesta con aprobación expresa
+Los reversos respetan su fecha efectiva. En el caso auditado, los cortes del 10 al 15 de octubre incluyen $47.565,90 hasta el reverso efectivo del 16. Un fondo, un destino o un derecho individual sin conciliación bloquean la confirmación.
 
-1. Conciliar el asiento de compensación, las dos fechas de corte, los derechos congelados, el historial de reversos y la regla aplicable al interés compensado en el mismo día. Registrar la decisión de Juan, la fecha de vigencia, los beneficiarios y el importe exacto. Si la evidencia establece una retención, documentar también el motivo y su destino.
-2. Simular el asiento complementario o la regularización del reparto con una referencia única a la compensación y a la cuenta final. Si se acredita una obligación adicional, conciliar el débito al fondo con el crédito a utilidad por pagar y vincular la obligación al beneficiario aprobado. Incorporar este ajuste autorizado una sola vez al cálculo de los destinos del fondo. Aplicar cualquier política nueva con una implementación revisada y pruebas de reverso e idempotencia.
-3. Verificar saldo, beneficiarios, cobertura EA y retenciones antes de confirmar. Un eventual pago liquida la obligación contra la ubicación real de caja. Las liquidaciones pagadas y el asiento original quedan como evidencia histórica.
+## Pruebas y publicación
 
-## Pruebas de revisión
-
-- **RED sobre la base anterior**. El escenario sintético reprodujo $1.671.668,10 de fondo, $162.507,51 de EA y $1.725,15 sin asignar. La confirmación anterior aceptó la diferencia. Con un reverso efectivo el 16, el motor omitió $47.565,90 en los seis cortes del 10 al 15. Las dos permutaciones de publicación cambiaron la cotización del segundo retiro.
-- **GREEN en TEST**. La prueba SQL comprueba la reproducción de los importes, las diferencias individuales y netas, las fechas históricas, las dos permutaciones, la igualdad de los registros pagados y la imposibilidad de confirmar un descuadre. También cubre centavos, retención justificada, un hash nulo y un reintento con la misma clave. La prueba de concurrencia usa dos conexiones reales y verifica que la obligación quede registrada una sola vez. La prueba de navegador usa TEST y comprueba el importe visible y el botón bloqueado.
-- **Resultados locales**. 32 archivos SQL y 895 aserciones aprobados, 180 pruebas unitarias, confirmaciones concurrentes y dos recorridos del bloqueo (escritorio y móvil). Las dos permutaciones usan la confirmación real de cuentas finales con intereses P013 compensados en TEST.
-- Comandos de verificación. `npm run test:infra:reset`, `npm run test:rls`, `node scripts/test-loan-profit-concurrency.mjs`, `node scripts/test-settlement-loans-concurrency.mjs`, `npm run test`, `npm run build`, `npm run test:e2e`.
-
-## Secuencia de publicación para una revisión posterior
-
-La entrega corresponde a una rama de revisión. Aplicar la migración antes de publicar la versión 12.2.4 en un despliegue posterior autorizado. Comprobar que las cuentas pagadas conservan sus huellas, que la vista previa de 2026 muestra la diferencia y que la comprobación histórica coincide con el auxiliar. La decisión sobre el derecho económico del retiro requiere un registro separado.
+- RED con el esquema anterior. El escenario sintético reproduce los cuatro subtotales del 5 de diciembre y queda bloqueado por los $1.725,15. El caso histórico omite $47.565,90 antes del reverso en la base anterior al primer arreglo.
+- GREEN. El caso exacto genera un único complemento sin entradas de caja, préstamos ni administración durante la confirmación. La regresión cubre dos retiros reales en orden inverso, diferencias sin evidencia, retenciones, redondeo, reintentos, doble clic, pagos concurrentes y reversos.
+- El respaldo y su ensayo usan un destino aislado sin red. La publicación de la app exige el marcador de la última migración. La aceptación en producción se verifica mediante revisión del manifiesto y conciliación de la vista previa. Las pruebas de confirmación, pago y reverso se ejecutan en TEST.

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from './test-fixtures';
 import { auditApi, auditRuntime, auditSql } from '../scripts/lib/audit-test-runtime.mjs';
 
-test('Utilidades muestra el descuadre al centavo y bloquea confirmar el reparto', async ({ page }) => {
+test('Utilidades explica el complemento y confirma una sola obligación con doble clic', async ({ page }) => {
   const runtime = auditRuntime();
   const admin = createClient(runtime.API_URL, runtime.SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   const email = 'profit-cut-' + crypto.randomUUID() + '@example.test';
@@ -44,10 +44,25 @@ test('Utilidades muestra el descuadre al centavo y bloquea confirmar el reparto'
   expect(response.ok()).toBe(true);
   const snapshot = await response.json();
   expect(snapshot.cycle_id).toBe(cycleId);
-  expect(snapshot.unexplained_amount).toBe(1725.15);
-  expect(snapshot.confirmation_allowed).toBe(false);
-  await expect(page.getByText(/Reparto bloqueado. Diferencia por conciliar de \$\s*1\.725,15/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Confirmar reparto', exact: true })).toBeDisabled();
-  const distributions = auditSql("select count(*) from public.loan_profit_period_distributions where cycle_id='" + cycleId + "';");
-  expect(distributions).toBe('0');
+  expect(snapshot.unexplained_amount).toBe(0);
+  expect(snapshot.ledger_fund_difference).toBe(0);
+  expect(snapshot.withdrawal_complement_total).toBe(1725.15);
+  expect(snapshot.confirmation_allowed).toBe(true);
+  await expect(page.getByText(/Congelado original \$\s*131\.167,16 · Complemento \$\s*1\.725,15/)).toBeVisible();
+  await expect(page.getByText(/^\$\s*132\.892,31$/)).toBeVisible();
+  const confirm = page.getByRole('button', { name: 'Confirmar reparto', exact: true });
+  await expect(confirm).toBeEnabled();
+  const [confirmed] = await Promise.all([
+    page.waitForResponse(reply => reply.url() === auditApi + '/rest/v1/rpc/confirm_loan_profit_periods'),
+    confirm.dblclick()
+  ]);
+  expect(confirmed.ok()).toBe(true);
+  await expect(page.getByRole('button', { name: 'Pagar a todos los pendientes' })).toBeVisible();
+  const ledger = JSON.parse(auditSql(`select json_build_object(
+    'distributions', (select count(*) from public.loan_profit_period_distributions where cycle_id='${cycleId}'),
+    'complement', count(*) filter (where le.account='utility_distribution_payable' and le.amount=-1725.15),
+    'cash', count(*) filter (where le.account='cash'))
+    from public.ledger_entries le join public.financial_operations o on o.id=le.operation_id
+    where le.cycle_id='${cycleId}' and o.operation_type='loan_profit_period_confirmed';`));
+  expect(ledger).toEqual({ distributions: 1, complement: 1, cash: 0 });
 });

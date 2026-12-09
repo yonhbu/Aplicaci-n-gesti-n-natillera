@@ -5318,7 +5318,8 @@ function LoanProfitPeriodsPanel({ cycle, bankAccounts, onSaved, onError }: { cyc
                 {shown.admin_cover ? <div className="value-row"><span>Cobertura del 12 % EA a cargo del administrador</span><strong>{formatCop(shown.admin_cover, 2)}</strong></div> : null}
                 <div className="value-row"><span>12 % EA de quienes solo ahorran</span><strong>{formatCop(shown.ea_obligation, 2)}</strong></div>
                 <div className="value-row"><span>Para socios de polla</span><strong>{formatCop(shown.collective_total, 2)}</strong></div>
-                {shown.frozen_total ? <div className="value-row"><span>Incluido para socios retirados</span><strong>{formatCop(shown.frozen_total, 2)}</strong></div> : null}
+                {shown.frozen_total ? <div className="value-row"><span>Utilidad congelada original de retirados</span><strong>{formatCop(shown.frozen_total, 2)}</strong></div> : null}
+                {shown.withdrawal_complement_total ? <div className="value-row"><span>Complemento por intereses compensados el día del retiro</span><strong>{formatCop(shown.withdrawal_complement_total, 2)}</strong></div> : null}
                 {retained ? <div className="value-row"><span>Retenido por falta de socios elegibles en la fecha del interés</span><strong>{formatCop(retained, 2)}</strong></div> : null}
               </div>
               {shown.unexplained_amount ? <InlineNotice tone="danger">Reparto bloqueado. Diferencia por conciliar de {formatCop(shown.unexplained_amount, 2)} entre los recursos y sus destinos.</InlineNotice> : null}
@@ -5335,6 +5336,7 @@ function LoanProfitPeriodsPanel({ cycle, bankAccounts, onSaved, onError }: { cyc
                     <span className="row-main">
                       <strong>{row.display_name}</strong>
                       <span className="row-sub">{row.frozen_at_withdrawal ? 'Retirado · derecho congelado' : 'Activo al cierre'}</span>
+                      {row.withdrawal_complement ? <span className="row-sub">Congelado original {formatCop(row.frozen_original_amount ?? 0, 2)} · Complemento {formatCop(row.withdrawal_complement, 2)}</span> : null}
                       {frozenDifferences.has(row.cycle_member_id) ? <span className="row-sub">Diferencia congelada por conciliar {formatCop(frozenDifferences.get(row.cycle_member_id) ?? 0, 2)}</span> : null}
                     </span>
                     <span className="row-end">

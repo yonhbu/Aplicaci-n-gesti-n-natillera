@@ -13,6 +13,10 @@ const setup = [
   fixture,
   "select pg_temp.seed('same-key',3); select pg_temp.interest('same-key','fixture-payment','2026-10-22',1000.01);",
   "select pg_temp.seed('competing',3); select pg_temp.interest('competing','fixture-payment','2026-10-22',1000.01);",
+  "select pg_temp.seed('unproven',2); select pg_temp.interest('unproven','fixture-payment','2026-09-01',1000); select pg_temp.paid_freeze('unproven',1,449.99,0);",
+  `select public.create_b_operation(workspace_id,cycle_id,'concurrent-funded','legacy_opening','2026-12-05','cycles',cycle_id,'{}',
+    '[{"account":"cash","amount":2000000,"liquidity_location":"cash"},{"account":"legacy_migration_equity","amount":-2000000}]')
+  from cases where name='reproduction';`,
   "select json_object_agg(name,cycle_id) from cases; commit;"
 ].join('\n');
 const ids = JSON.parse(auditSql(setup).split(/\r?\n/).at(-1));
@@ -57,8 +61,12 @@ const contenders = await both(ids.competing, 'concurrent-first', 'concurrent-sec
 assert.equal(contenders.filter(result => result.status === 'fulfilled').length, 1);
 assert.match(contenders.find(result => result.status === 'rejected').reason.message, /datos cambiaron desde el calculo/);
 
-const blocked = await both(ids.reproduction, 'concurrent-blocked-first', 'concurrent-blocked-second');
+const blocked = await both(ids.unproven, 'concurrent-blocked-first', 'concurrent-blocked-second');
 assert(blocked.every(result => result.status === 'rejected' && /fondo de utilidades no concilia/.test(result.reason.message)));
+
+const approved = await both(ids.reproduction, 'concurrent-complement-key', 'concurrent-complement-key');
+assert(approved.every(result => result.status === 'fulfilled'));
+assert.equal(approved[0].value, approved[1].value);
 
 const metrics = JSON.parse(auditSql(
   "select json_build_object('published',count(*),'allocated',sum(d.collective_total),'ledger_obligations'," +
@@ -67,5 +75,18 @@ const metrics = JSON.parse(auditSql(
   "from public.loan_profit_period_distributions d where d.cycle_id in ('" +
   ids['same-key'] + "','" + ids.competing + "','" + ids.reproduction + "');"
 ));
-assert.deepEqual(metrics, { published: 2, allocated: 1800.02, ledger_obligations: 1800.02 });
-console.log('PASS: dos confirmaciones con la misma clave, dos claves en competencia y dos intentos simultáneos sobre el descuadre.');
+assert.deepEqual(metrics, { published: 3, allocated: 1510960.61, ledger_obligations: 1510960.61 });
+assert.equal(auditSql(`select count(*) from public.ledger_entries where cycle_id='${ids.reproduction}'
+  and account='utility_distribution_payable' and amount=-1725.15;`), '1');
+
+const distribution = approved[0].value;
+const allocation = auditSql(`select id from public.loan_profit_period_allocations where distribution_id='${distribution}' and amount=132892.31;`);
+const [individual, bulk] = await Promise.all([
+  run(query(`select (public.pay_loan_profit_allocation('${allocation}','concurrent-individual','2026-12-05','cash',null,'Fixture')).id`, 'commit')),
+  run(query(`select (public.pay_loan_profit_periods('${distribution}','concurrent-bulk','2026-12-05','cash',null,'Fixture')).id`, 'commit'))
+]);
+assert.equal(individual, allocation);
+assert.equal(bulk, distribution);
+assert.equal(auditSql(`select count(*) from public.financial_operations where cycle_id='${ids.reproduction}'
+  and operation_type='loan_profit_period_paid' and reference_id='${allocation}';`), '1');
+console.log('PASS: confirmaciones concurrentes, complemento único, descuadre bloqueado y pago individual concurrente con pago por lote.');
